@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Telemetro DEM</title>
+<style>
+:root{--bg:#000;--fg:#f2f2f2;--muted:#9aa3ab;--red:#ff3b30;--panel:rgba(14,16,18,.93);--line:rgba(255,255,255,.14);--ok:#30d158;--warn:#ffd60a;--bad:#ff6961}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;touch-action:none}
+video,#shot{position:absolute;inset:0;width:100%;height:100%;background:#000}
+video{object-fit:cover}
+#shot{display:none;object-fit:contain}
+#cross{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;pointer-events:none}
+#dot{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--red);border:2px solid #fff;box-shadow:0 0 0 1px #000,0 0 8px rgba(255,59,48,.8);pointer-events:none;left:50%;top:50%}
+#hud{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.chip.warn{color:var(--warn)}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:12px 16px calc(env(safe-area-inset-bottom) + 14px);display:flex;align-items:center;justify-content:space-between;gap:12px}
+button{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#bShoot{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:rgba(255,59,48,.85);font-weight:700;font-size:13px;padding:0}
+#bShoot:active{transform:scale(.95)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:10px 16px calc(env(safe-area-inset-bottom) + 12px);max-height:52%;overflow:auto}
+.hidden{display:none!important}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 8px}
+.big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13px;margin-bottom:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:6px 0}
+.grid span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.grid b{font-variant-numeric:tabular-nums}
+.glide{margin:8px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:14px}
+.glide.ok{border-color:var(--ok);color:var(--ok)}.glide.bad{border-color:var(--bad);color:var(--bad)}
+.coords{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;margin-top:10px}.row>*{flex:1;text-align:center}
+a.btn{color:var(--fg);text-decoration:none;background:transparent;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.note{font-size:12px;color:var(--warn);margin-top:6px}
+#start,#settings{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;justify-content:center;padding:24px;gap:14px;overflow:auto}
+#start h1{margin:0;font-size:26px}
+#start p{margin:0;color:var(--muted)}
+#bStart{background:var(--red);border:none;font-weight:700;padding:14px}
+#settings{justify-content:flex-start;background:rgba(0,0,0,.97);padding-top:calc(env(safe-area-inset-top) + 20px)}
+#settings h2{margin:0 0 4px}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;border-bottom:1px solid var(--line);padding:8px 0}
+label small{display:block;color:var(--muted);font-size:11px}
+input,select{font:inherit;color:var(--fg);background:#15181b;border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:110px;text-align:right}
+select{text-align:left;width:150px}
+.foot{font-size:11px;color:var(--muted);margin-top:8px}
+#busy{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--panel);padding:8px 14px;border-radius:10px;font-size:13px}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="vid" playsinline muted autoplay></video>
+  <canvas id="shot"></canvas>
+  <svg id="cross" viewBox="0 0 140 140" aria-hidden="true">
+    <g stroke="#000" stroke-width="4" stroke-linecap="round" opacity=".55">
+      <line x1="70" y1="6" x2="70" y2="52"/><line x1="70" y1="88" x2="70" y2="134"/>
+      <line x1="6" y1="70" x2="52" y2="70"/><line x1="88" y1="70" x2="134" y2="70"/>
+    </g>
+    <g stroke="#fff" stroke-width="1.6" stroke-linecap="round">
+      <line x1="70" y1="6" x2="70" y2="52"/><line x1="70" y1="88" x2="70" y2="134"/>
+      <line x1="6" y1="70" x2="52" y2="70"/><line x1="88" y1="70" x2="134" y2="70"/>
+    </g>
+    <circle cx="70" cy="70" r="26" fill="none" stroke="#fff" stroke-width="1" opacity=".5"/>
+  </svg>
+  <div id="dot"></div>
+  <div id="hud">
+    <div class="chip" id="hGps">GPS —</div>
+    <div class="chip" id="hAlt">Quota —</div>
+    <div class="chip" id="hAz">Az —</div>
+    <div class="chip" id="hEl">El —</div>
+    <div class="chip warn hidden" id="hSrc"></div>
+  </div>
+  <div id="busy" class="hidden">Calcolo sul terreno…</div>
+  <div id="bar">
+    <button id="bSet" aria-label="Impostazioni">⚙ Impostazioni</button>
+    <button id="bShoot">MISURA</button>
+    <span style="width:110px"></span>
+  </div>
+  <div id="sheet" class="sheet hidden">
+    <div class="handle"></div>
+    <div class="big" id="rDist">—</div>
+    <div class="sub" id="rRange"></div>
+    <div class="grid">
+      <div><span>Rilevamento vero</span><b id="rAz">—</b></div>
+      <div><span>Angolo verticale</span><b id="rEl">—</b></div>
+      <div><span>Quota punto</span><b id="rT">—</b></div>
+      <div><span>Tua quota / dislivello</span><b id="rDh">—</b></div>
+    </div>
+    <div id="rGlide" class="glide hidden"></div>
+    <div class="coords" id="rLL"></div>
+    <div class="note" id="rNote"></div>
+    <div class="row"><a class="btn" id="rMap" target="_blank" rel="noopener">Apri in mappa</a><button id="bNew">Nuova misura</button></div>
+  </div>
+</div>
+
+<div id="start">
+  <h1>Telemetro DEM</h1>
+  <p>Inquadra con il crocino e premi MISURA. Sulla foto congelata tocca o trascina il punto rosso sull'oggetto: l'app proietta il raggio sul modello del terreno e calcola distanza, quota del punto e planata.</p>
+  <p>Servono fotocamera, posizione e sensori di movimento. Tieni il telefono in verticale. Prototipo: non usarlo come unico riferimento in volo.</p>
+  <button id="bStart">Avvia</button>
+  <p id="startErr" class="note"></p>
+</div>
+
+<div id="settings" class="hidden">
+  <h2>Impostazioni</h2>
+  <label><div>FOV orizzontale foto (°)<small>serve solo se sposti il punto dal centro</small></div><input id="sFov" type="number" step="0.5"></label>
+  <label><div>Quota osservatore</div><select id="sAltMode"><option value="gps">GPS</option><option value="ground">Terreno + altezza occhi</option><option value="manual">Manuale</option></select></label>
+  <label><div>Quota manuale (m s.l.m.)</div><input id="sManAlt" type="number"></label>
+  <label><div>Altezza occhi da terra (m)</div><input id="sAgl" type="number" step="0.1"></label>
+  <label><div>Ondulazione geoide (m)<small>sottratta alla quota GPS ellissoidica (~47 in Piemonte)</small></div><input id="sGeoid" type="number"></label>
+  <label><div>Declinazione magnetica (°E)</div><input id="sDecl" type="number" step="0.1"></label>
+  <label><div>Correzione bussola (°)<small>+ ruota il rilevamento in senso orario</small></div><input id="sComp" type="number" step="0.1"></label>
+  <label><div>Incertezza angolo (±°)</div><input id="sUnc" type="number" step="0.05"></label>
+  <label><div>Efficienza di planata (L/D)</div><input id="sGlide" type="number" step="0.5"></label>
+  <button id="bSetClose" style="margin-top:12px">Chiudi</button>
+  <div class="foot">Terreno: AWS Terrain Tiles (Terrarium, z12 ≈ 30 m). Curvatura e rifrazione standard (k = 0,13) incluse. La planata è una stima senza vento né margini.</div>
+</div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const D2R=Math.PI/180, R2D=180/Math.PI, RE=6371008.8, KREF=0.13, MAXD=60000, HMAX=4900, Z=12;
+const S={fov:50,altMode:'gps',manAlt:300,agl:1.7,geoid:47,decl:3.5,comp:0,unc:0.3,glide:8};
+try{Object.assign(S,JSON.parse(localStorage.getItem('telemetro-dem')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('telemetro-dem',JSON.stringify(S))}catch(e){}};
+
+let pos=null, samples=[], hasAbs=false, iosOff=null, srcLabel='', cap=null, frozen=false, dotX=0, dotY=0;
+const vid=$('#vid'), shot=$('#shot'), dot=$('#dot'), stage=$('#stage');
+
+/* ---------- utilità ---------- */
+const n360=a=>((a%360)+360)%360, n180=a=>{a=n360(a);return a>180?a-360:a};
+const fmtKm=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?2:1)+' km';
+const fmtNm=m=>(m/1852).toFixed(1)+' NM';
+const fmtFt=m=>Math.round(m*3.28084)+' ft';
+
+/* ---------- orientamento ---------- */
+function onOri(e,abs){
+  if(e.beta==null||e.alpha==null)return;
+  let a=e.alpha;
+  if(typeof e.webkitCompassHeading==='number'){            // iOS
+    const target=360-e.webkitCompassHeading, off=n180(target-a);
+    iosOff = iosOff==null?off:iosOff+0.1*n180(off-iosOff);
+    a=a+iosOff; srcLabel='';
+  }else if(abs){hasAbs=true;srcLabel='';}
+  else{ if(hasAbs)return; srcLabel='Bussola relativa: rilevamento non affidabile'; }
+  samples.push({a,b:e.beta,g:e.gamma,t:performance.now()});
+  if(samples.length>60)samples.shift();
+}
+function rotM(aD,bD,gD){
+  const a=aD*D2R,b=bD*D2R,g=gD*D2R,cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+  return [[cA*cG-sA*sB*sG,-sA*cB,cA*sG+sA*sB*cG],[sA*cG+cA*sB*sG,cA*cB,sA*sG-cA*sB*cG],[-cB*sG,sB,cB*cG]];
+}
+// matrice media degli ultimi ~700 ms (riduce il tremolio)
+function avgM(){
+  const now=performance.now(); let rec=samples.filter(s=>now-s.t<700); if(!rec.length)rec=samples.slice(-5);
+  if(!rec.length)return null;
+  const M=[[0,0,0],[0,0,0],[0,0,0]];
+  for(const s of rec){const r=rotM(s.a-S.decl-S.comp,s.b,s.g);for(let i=0;i<3;i++)for(let j=0;j<3;j++)M[i][j]+=r[i][j]/rec.length;}
+  return M;
+}
+// direzione di un punto immagine (u,v in [-1,1], v verso l'alto) → azimut/elevazione veri
+function dirFor(M,u,v,fw,fh){
+  const th=Math.tan(S.fov*D2R/2), tv=th*fh/fw;
+  let d=[u*th,v*tv,-1]; const n=Math.hypot(...d); d=d.map(x=>x/n);
+  const e=[0,1,2].map(i=>M[i][0]*d[0]+M[i][1]*d[1]+M[i][2]*d[2]);
+  return {az:n360(Math.atan2(e[0],e[1])*R2D), el:Math.asin(Math.max(-1,Math.min(1,e[2])))*R2D};
+}
+
+/* ---------- geodesia ---------- */
+function dest(lat,lon,brg,d){
+  const p1=lat*D2R,l1=lon*D2R,t=brg*D2R,dl=d/RE;
+  const p2=Math.asin(Math.sin(p1)*Math.cos(dl)+Math.cos(p1)*Math.sin(dl)*Math.cos(t));
+  const l2=l1+Math.atan2(Math.sin(t)*Math.sin(dl)*Math.cos(p1),Math.cos(dl)-Math.sin(p1)*Math.sin(p2));
+  return [p2*R2D,((l2*R2D+540)%360)-180];
+}
+const hRay=(h0,el,s)=>h0+s*Math.tan(el*D2R)-s*s*(1-KREF)/(2*RE);
+
+/* ---------- DEM (tile Terrarium) ---------- */
+const tiles=new Map();
+function tileXY(lat,lon){const n=2**Z,r=lat*D2R;return[(lon+180)/360*n,(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n];}
+function loadTile(x,y){
+  const k=x+'/'+y; if(tiles.has(k))return tiles.get(k).p;
+  const o={data:null}; o.p=new Promise(res=>{
+    const img=new Image(); img.crossOrigin='anonymous';
+    img.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);o.data=g.getImageData(0,0,256,256).data;}catch(e){}res(o);};
+    img.onerror=()=>res(o);
+    img.src=`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`;
+  });
+  tiles.set(k,o); return o.p;
+}
+function gpx(gx,gy){const tX=Math.floor(gx/256),tY=Math.floor(gy/256),o=tiles.get(tX+'/'+tY);if(!o||!o.data)return NaN;const p=((gy-tY*256)*256+(gx-tX*256))*4,d=o.data;return d[p]*256+d[p+1]+d[p+2]/256-32768;}
+function elev(lat,lon){
+  const [fx,fy]=tileXY(lat,lon),X=fx*256-.5,Y=fy*256-.5,x0=Math.floor(X),y0=Math.floor(Y),tx=X-x0,ty=Y-y0;
+  return gpx(x0,y0)*(1-tx)*(1-ty)+gpx(x0+1,y0)*tx*(1-ty)+gpx(x0,y0+1)*(1-tx)*ty+gpx(x0+1,y0+1)*tx*ty;
+}
+async function ensure(pts){
+  const set=new Set();
+  for(const[la,lo]of pts){const[fx,fy]=tileXY(la,lo);for(const dx of[-.03,.03])for(const dy of[-.03,.03])set.add(Math.floor(fx+dx)+'/'+Math.floor(fy+dy));}
+  await Promise.all([...set].map(k=>{const[x,y]=k.split('/').map(Number);return loadTile(x,y);}));
+}
+async function prefetchRay(lat,lon,h0,az,el){
+  const pts=[[lat,lon]];
+  for(let s=300;s<=MAXD;s+=300){const h=hRay(h0,el,s);if(h>HMAX&&Math.tan(el*D2R)-s*(1-KREF)/RE>0)break;pts.push(dest(lat,lon,az,s));}
+  await ensure(pts);
+}
+function cast(lat,lon,h0,az,el){
+  let sPrev=0,s=0;
+  while(s<MAXD){
+    s+=Math.min(80,Math.max(8,s*0.004));
+    const[la,lo]=dest(lat,lon,az,s),h=hRay(h0,el,s);
+    if(h>HMAX&&Math.tan(el*D2R)-s*(1-KREF)/RE>0)return null;
+    const t=elev(la,lo); if(isNaN(t))return{err:true};
+    if(h<=t){
+      let a=sPrev,b=s;
+      for(let i=0;i<16;i++){const m=(a+b)/2,[ma,mo]=dest(lat,lon,az,m);if(hRay(h0,el,m)<=elev(ma,mo))b=m;else a=m;}
+      const[ha,ho]=dest(lat,lon,az,b); return{s:b,lat:ha,lon:ho,t:elev(ha,ho)};
+    }
+    sPrev=s;
+  }
+  return null;
+}
+async function observer(lat,lon){
+  await ensure([[lat,lon]]); const g=elev(lat,lon); let h,src,warn='';
+  if(S.altMode==='manual'){h=+S.manAlt;src='manuale';}
+  else if(S.altMode==='ground'||pos.altitude==null){h=g+(+S.agl);src='terreno';if(S.altMode==='gps')warn='Quota GPS non disponibile: uso terreno + altezza occhi.';}
+  else{h=pos.altitude-S.geoid;src='GPS';}
+  if(!isNaN(g)&&h<g+0.5){h=g+(+S.agl);warn='Quota sotto il terreno: corretta su terreno + altezza occhi.';}
+  return{h,g,src,warn};
+}
+
+/* ---------- interfaccia ---------- */
+function imgRect(){ // rettangolo della foto congelata (object-fit: contain)
+  const W=stage.clientWidth,H=stage.clientHeight,fw=cap.fw,fh=cap.fh,sc=Math.min(W/fw,H/fh);
+  return{x:(W-fw*sc)/2,y:(H-fh*sc)/2,w:fw*sc,h:fh*sc};
+}
+function placeDot(x,y){dotX=x;dotY=y;dot.style.left=x+'px';dot.style.top=y+'px';}
+function dotUV(){const r=imgRect();return{u:((dotX-r.x)/r.w)*2-1,v:-(((dotY-r.y)/r.h)*2-1)};}
+
+function hud(){
+  if(pos){$('#hGps').textContent='GPS ±'+Math.round(pos.accuracy)+' m';$('#hAlt').textContent=pos.altitude!=null?'Quota GPS '+Math.round(pos.altitude-S.geoid)+' m':'Quota GPS —';}
+  const M=frozen?cap.M:avgM();
+  if(M){
+    let u=0,v=0,fw=vid.videoWidth||9,fh=vid.videoHeight||16;
+    if(frozen){({u,v}=dotUV());fw=cap.fw;fh=cap.fh;}
+    const d=dirFor(M,u,v,fw,fh);
+    $('#hAz').textContent='Az '+d.az.toFixed(1)+'°';$('#hEl').textContent='El '+(d.el>=0?'+':'')+d.el.toFixed(2)+'°';
+  }
+  const hs=$('#hSrc'); hs.textContent=srcLabel; hs.classList.toggle('hidden',!srcLabel);
+}
+setInterval(hud,200);
+
+async function capture(){
+  const M=avgM();
+  if(!M){alert('Sensori di movimento non disponibili.');return;}
+  if(!pos){alert('In attesa della posizione GPS.');return;}
+  const fw=vid.videoWidth,fh=vid.videoHeight; if(!fw){alert('Fotocamera non pronta.');return;}
+  shot.width=fw;shot.height=fh;shot.getContext('2d').drawImage(vid,0,0,fw,fh);
+  cap={M,fw,fh,lat:pos.latitude,lon:pos.longitude,acc:pos.accuracy};
+  frozen=true; shot.style.display='block'; vid.style.visibility='hidden';
+  $('#cross').classList.add('hidden'); $('#bar').classList.add('hidden'); $('#sheet').classList.remove('hidden');
+  const r=imgRect(); placeDot(r.x+r.w/2,r.y+r.h/2);
+  compute();
+}
+function reset(){
+  frozen=false;cap=null;shot.style.display='none';vid.style.visibility='visible';
+  $('#cross').classList.remove('hidden');$('#bar').classList.remove('hidden');$('#sheet').classList.add('hidden');
+  dot.style.left='50%';dot.style.top='50%';
+}
+let seq=0;
+async function compute(){
+  const my=++seq; $('#busy').classList.remove('hidden');
+  const{u,v}=dotUV(), d=dirFor(cap.M,u,v,cap.fw,cap.fh);
+  try{
+    const ob=await observer(cap.lat,cap.lon);
+    const els=[d.el,d.el+(+S.unc),d.el-(+S.unc)];
+    for(const e of els)await prefetchRay(cap.lat,cap.lon,ob.h,d.az,e);
+    if(my!==seq)return;
+    const[hit,hA,hB]=els.map(e=>cast(cap.lat,cap.lon,ob.h,d.az,e));
+    show(d,ob,hit,hA,hB);
+  }catch(e){$('#rNote').textContent='Errore: '+e.message;}
+  finally{if(my===seq)$('#busy').classList.add('hidden');}
+}
+function show(d,ob,hit,hA,hB){
+  $('#rAz').textContent=d.az.toFixed(1)+'°';
+  $('#rEl').textContent=(d.el>=0?'+':'')+d.el.toFixed(2)+'°';
+  const notes=[]; if(ob.warn)notes.push(ob.warn); if(srcLabel)notes.push(srcLabel);
+  if(cap.acc>50)notes.push('Precisione GPS scarsa (±'+Math.round(cap.acc)+' m).');
+  const g=$('#rGlide'); g.className='glide hidden';
+  if(!hit||hit.err){
+    $('#rDist').textContent=hit&&hit.err?'Terreno non caricato':'Nessun terreno';
+    $('#rRange').textContent=hit&&hit.err?'Controlla la connessione: servono le tile del DEM.':'Il raggio passa sopra il terreno entro 60 km (cielo o oggetto non a terra).';
+    $('#rT').textContent='—';$('#rDh').textContent=Math.round(ob.h)+' m';$('#rLL').textContent='';$('#rMap').removeAttribute('href');
+    $('#rNote').textContent=notes.join(' ');return;
+  }
+  $('#rDist').textContent=fmtKm(hit.s)+' · '+fmtNm(hit.s);
+  const ds=[hA,hB].map(h=>h&&!h.err?h.s:null);
+  if(ds[0]==null||ds[1]==null)$('#rRange').textContent='Con ±'+S.unc+'°: intervallo aperto (fino oltre 60 km) — misura poco affidabile';
+  else{const a=Math.min(...ds),b=Math.max(...ds);$('#rRange').textContent='Con ±'+S.unc+'°: '+fmtKm(a)+' – '+fmtKm(b)+((b-a)/hit.s>0.5?' — geometria radente, poco affidabile':'');}
+  $('#rT').textContent=Math.round(hit.t)+' m · '+fmtFt(hit.t);
+  const dh=ob.h-hit.t; $('#rDh').textContent=Math.round(ob.h)+' m ('+ob.src+') · '+(dh>=0?'+':'')+Math.round(dh)+' m';
+  if(ob.h-ob.g>30){ // sei in quota: valuta la planata
+    g.classList.remove('hidden');
+    if(dh<=0){g.classList.add('bad');g.textContent='Punto più alto della tua quota: non raggiungibile in planata.';}
+    else{const req=hit.s/dh,ok=req<=+S.glide;g.classList.add(ok?'ok':'bad');
+      g.textContent='Efficienza richiesta '+req.toFixed(1)+' : 1 · disponibile '+S.glide+' : 1 → '+(ok?'raggiungibile senza vento':'NON raggiungibile');}
+  }
+  $('#rLL').textContent=hit.lat.toFixed(5)+', '+hit.lon.toFixed(5);
+  $('#rMap').href=`https://www.openstreetmap.org/?mlat=${hit.lat.toFixed(6)}&mlon=${hit.lon.toFixed(6)}#map=14/${hit.lat.toFixed(5)}/${hit.lon.toFixed(5)}`;
+  $('#rNote').textContent=notes.join(' ');
+}
+
+/* trascinamento del punto rosso sulla foto */
+let dragging=false;
+function ptr(e){
+  if(!frozen)return; if(e.target.closest('.sheet'))return;
+  const r=imgRect(),x=Math.max(r.x,Math.min(r.x+r.w,e.clientX)),y=Math.max(r.y,Math.min(r.y+r.h,e.clientY));
+  placeDot(x,y);
+}
+stage.addEventListener('pointerdown',e=>{if(!frozen||e.target.closest('.sheet'))return;dragging=true;ptr(e);});
+stage.addEventListener('pointermove',e=>{if(dragging)ptr(e);});
+stage.addEventListener('pointerup',()=>{if(dragging){dragging=false;compute();}});
+stage.addEventListener('pointercancel',()=>{dragging=false;});
+
+/* impostazioni */
+const map={sFov:'fov',sAltMode:'altMode',sManAlt:'manAlt',sAgl:'agl',sGeoid:'geoid',sDecl:'decl',sComp:'comp',sUnc:'unc',sGlide:'glide'};
+$('#bSet').onclick=()=>{for(const[id,k]of Object.entries(map))$('#'+id).value=S[k];$('#settings').classList.remove('hidden');};
+$('#bSetClose').onclick=()=>{for(const[id,k]of Object.entries(map)){const v=$('#'+id).value;S[k]=k==='altMode'?v:(+v||0);}if(S.fov<5)S.fov=50;if(S.glide<=0)S.glide=8;save();$('#settings').classList.add('hidden');if(frozen)compute();};
+$('#bShoot').onclick=capture; $('#bNew').onclick=reset;
+
+/* avvio: permessi */
+$('#bStart').onclick=async()=>{
+  const err=$('#startErr'); err.textContent='';
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')throw new Error('Permesso sensori negato');
+    }
+    window.addEventListener('deviceorientationabsolute',e=>onOri(e,true));
+    window.addEventListener('deviceorientation',e=>onOri(e,false));
+    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    vid.srcObject=st; await vid.play();
+    navigator.geolocation.watchPosition(p=>{pos=p.coords;},e=>{$('#hGps').textContent='GPS: '+e.message;},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
+    try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{});}catch(e){}
+    $('#start').classList.add('hidden');
+  }catch(e){err.textContent='Impossibile avviare: '+e.message+'. Serve HTTPS e i permessi per fotocamera, posizione e sensori.';}
+};
+})();
+</script>
+</body>
+</html>
