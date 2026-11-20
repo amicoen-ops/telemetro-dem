@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Telemetro DEM</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{--bg:#000;--fg:#f2f2f2;--muted:#9aa3ab;--red:#ff3b30;--panel:rgba(14,16,18,.93);--line:rgba(255,255,255,.14);--ok:#30d158;--warn:#ffd60a;--bad:#ff6961}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -22,6 +24,12 @@ video{object-fit:cover}
 #lMag{position:absolute;top:calc(env(safe-area-inset-top) + 222px);left:50%;transform:translateX(-50%);display:none;pointer-events:none}
 #zWrap{position:absolute;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 112px);display:flex;align-items:center;gap:10px}
 #zWrap input{flex:1;width:auto;accent-color:var(--red)}
+#mapWrap{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column}
+#map{flex:1}
+#mapBar{display:flex;gap:8px;align-items:center;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:var(--panel);border-top:1px solid var(--line);font-size:13px}
+#mapBar .info{flex:1;font-variant-numeric:tabular-nums}
+#mapBar a{color:var(--fg)}
+.pin{width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000}
 #hud{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
 .chip.warn{color:var(--warn)}
@@ -106,7 +114,7 @@ select{text-align:left;width:150px}
     <div id="rGlide" class="glide hidden"></div>
     <div class="coords" id="rLL"></div>
     <div class="note" id="rNote"></div>
-    <div class="row"><a class="btn" id="rMap" target="_blank" rel="noopener">Apri in mappa</a><button id="bNew">Nuova misura</button></div>
+    <div class="row"><button id="rMap">Mappa</button><button id="bNew">Nuova misura</button></div>
   </div>
 </div>
 
@@ -116,6 +124,11 @@ select{text-align:left;width:150px}
   <p>Servono fotocamera, posizione e sensori di movimento. Tieni il telefono in verticale. Prototipo: non usarlo come unico riferimento in volo.</p>
   <button id="bStart">Avvia</button>
   <p id="startErr" class="note"></p>
+</div>
+
+<div id="mapWrap" class="hidden">
+  <div id="map"></div>
+  <div id="mapBar"><div class="info" id="mapInfo"></div><a class="btn" id="mapG" target="_blank" rel="noopener">Google Maps</a><button id="mapClose">Chiudi</button></div>
 </div>
 
 <div id="settings" class="hidden">
@@ -307,7 +320,7 @@ function reset(){
   dot.style.left='50%';dot.style.top='50%';dot2.style.display='none';
   loupe.style.display='none';$('#lMag').style.display='none';if(track&&track.getCapabilities&&track.getCapabilities().zoom)$('#zWrap').classList.remove('hidden');
 }
-let seq=0;
+let seq=0, tgt=null; // ultimo bersaglio per la mappa
 async function compute(){
   const my=++seq; $('#busy').classList.remove('hidden');
   const{u,v}=dotUV(), d=dirFor(cap.M,u,v,cap.fw,cap.fh,cap.z);
@@ -331,7 +344,7 @@ function show(d,ob,hit,hA,hB){
   if(!hit||hit.err){
     $('#rDist').textContent=hit&&hit.err?'Terreno non caricato':'Nessun terreno';
     $('#rRange').textContent=hit&&hit.err?'Controlla la connessione: servono le tile del DEM.':'Il raggio passa sopra il terreno entro 60 km (cielo o oggetto non a terra).';
-    $('#rT').textContent='—';$('#rDh').textContent=Math.round(ob.h)+' m';$('#rLL').textContent='';$('#rMap').removeAttribute('href');
+    $('#rT').textContent='—';$('#rDh').textContent=Math.round(ob.h)+' m';$('#rLL').textContent='';tgt=null;
     $('#rNote').textContent=notes.join(' ');return;
   }
   $('#rDist').textContent=fmtKm(hit.s)+' · '+fmtNm(hit.s);
@@ -347,7 +360,7 @@ function show(d,ob,hit,hA,hB){
       g.textContent='Efficienza richiesta '+req.toFixed(1)+' : 1 · disponibile '+S.glide+' : 1 → '+(ok?'raggiungibile senza vento':'NON raggiungibile');}
   }
   $('#rLL').textContent=hit.lat.toFixed(5)+', '+hit.lon.toFixed(5);
-  $('#rMap').href=`https://www.openstreetmap.org/?mlat=${hit.lat.toFixed(6)}&mlon=${hit.lon.toFixed(6)}#map=14/${hit.lat.toFixed(5)}/${hit.lon.toFixed(5)}`;
+  tgt={lat:hit.lat,lon:hit.lon,d:hit.s,az:d.az,label:'Bersaglio · quota '+Math.round(hit.t)+' m'};
   if(ob.h-ob.g<=30)notes.push('Il modello contiene solo il terreno nudo: alberi, edifici e ostacoli vicini non ci sono. Se il punto è su un ostacolo usa la modalità Ostacolo.');
   $('#rNote').textContent=notes.join(' ');
 }
@@ -357,7 +370,7 @@ function showObs(dB,dT,ob,hit){
   const t=x=>Math.tan(x*D2R), U=+S.unc, onGround=ob.h-ob.g<=30, Hk=parseFloat($('#oH').value);
   $('#rAz').textContent=dB.az.toFixed(1)+'°';
   $('#rEl').textContent='base '+(dB.el>=0?'+':'')+dB.el.toFixed(2)+'° · cima '+(dT.el>=0?'+':'')+dT.el.toFixed(2)+'°';
-  $('#rGlide').className='glide hidden'; $('#rLL').textContent=''; $('#rMap').removeAttribute('href');
+  $('#rGlide').className='glide hidden'; $('#rLL').textContent=''; tgt=null;
   const notes=[]; let d=null, lo=null, hi=null, how='';
   const ang=t(dT.el)-t(dB.el);
   if(Hk>0&&ang>0.0005){ // stadimetria: altezza nota / dimensione angolare
@@ -374,6 +387,7 @@ function showObs(dB,dT,ob,hit){
     $('#rT').textContent='—';$('#rDh').textContent='—';$('#rNote').textContent=notes.join(' ');return;
   }
   $('#rDist').textContent='Ostacolo a '+fmtKm(d);
+  {const[la,lo]=dest(cap.lat,cap.lon,dB.az,d);tgt={lat:la,lon:lo,d,az:dB.az,label:'Ostacolo'};$('#rLL').textContent=la.toFixed(5)+', '+lo.toFixed(5);}
   $('#rRange').textContent='Con ±'+U+'°: '+fmtKm(lo)+' – '+(isFinite(hi)?fmtKm(hi):'oltre')+' · '+how+((!isFinite(hi)||(hi-lo)/d>0.6)?' — poco affidabile':'');
   const H=d*ang;
   $('#rT').textContent=(Hk>0?'nota '+Hk+' m':'≈ '+(H<10?H.toFixed(1):Math.round(H))+' m')+' (altezza)';
@@ -410,6 +424,41 @@ const map={sFov:'fov',sAltMode:'altMode',sManAlt:'manAlt',sAgl:'agl',sGeoid:'geo
 $('#bSet').onclick=()=>{for(const[id,k]of Object.entries(map))$('#'+id).value=S[k];$('#settings').classList.remove('hidden');};
 $('#bSetClose').onclick=()=>{for(const[id,k]of Object.entries(map)){const v=$('#'+id).value;S[k]=k==='altMode'?v:(+v||0);}if(S.fov<5)S.fov=50;if(S.glide<=0)S.glide=8;save();$('#settings').classList.add('hidden');if(frozen)compute();};
 $('#bShoot').onclick=capture; $('#bNew').onclick=reset;
+let lmap=null, lgrp=null;
+$('#rMap').onclick=()=>{
+  if(!cap)return;
+  if(typeof L==='undefined'){alert('Mappa non disponibile: serve la connessione.');return;}
+  $('#mapWrap').classList.remove('hidden');
+  if(!lmap){
+    lmap=L.map('map',{zoomControl:true});
+    const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+    const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap, © OpenStreetMap'});
+    const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'});
+    topo.addTo(lmap); L.control.layers({'Topografica':topo,'Stradale':osm,'Satellite':sat}).addTo(lmap); L.control.scale({imperial:false}).addTo(lmap);
+    lgrp=L.layerGroup().addTo(lmap);
+  }
+  lgrp.clearLayers();
+  const pin=c=>L.divIcon({className:'',html:'<div class="pin" style="background:'+c+'"></div>',iconSize:[14,14],iconAnchor:[7,7]});
+  const me=[cap.lat,cap.lon];
+  L.circle(me,{radius:cap.acc,color:'#0a84ff',weight:1,fillOpacity:.1}).addTo(lgrp);
+  L.marker(me,{icon:pin('#0a84ff')}).bindTooltip('Punto di scatto',{permanent:true,direction:'left',offset:[-8,0]}).addTo(lgrp);
+  let pts=[me];
+  if(tgt){
+    const t=[tgt.lat,tgt.lon]; pts.push(t);
+    L.polyline([me,t],{color:'#ff3b30',weight:3}).addTo(lgrp);
+    L.marker(t,{icon:pin('#ff3b30')}).bindTooltip(tgt.label,{permanent:true,direction:'right',offset:[8,0]}).addTo(lgrp);
+    $('#mapInfo').innerHTML=fmtKm(tgt.d)+' · '+fmtNm(tgt.d)+' · '+tgt.az.toFixed(1)+'° vero';
+    $('#mapG').href='https://www.google.com/maps/dir/?api=1&origin='+cap.lat.toFixed(6)+','+cap.lon.toFixed(6)+'&destination='+tgt.lat.toFixed(6)+','+tgt.lon.toFixed(6);
+  }else{
+    // nessun bersaglio: mostra almeno la direzione di mira per 20 km
+    const[la,lo]=dest(cap.lat,cap.lon,dirFor(cap.M,dotUV().u,dotUV().v,cap.fw,cap.fh,cap.z).az,20000);
+    L.polyline([me,[la,lo]],{color:'#ff3b30',weight:2,dashArray:'6 6'}).addTo(lgrp); pts.push([la,lo]);
+    $('#mapInfo').textContent='Nessun bersaglio: linea di mira (20 km)';
+    $('#mapG').href='https://www.google.com/maps/search/?api=1&query='+cap.lat.toFixed(6)+','+cap.lon.toFixed(6);
+  }
+  setTimeout(()=>{lmap.invalidateSize();lmap.fitBounds(L.latLngBounds(pts).pad(0.25),{maxZoom:16});},50);
+};
+$('#mapClose').onclick=()=>$('#mapWrap').classList.add('hidden');
 $('#mT').onclick=()=>setMode('terrain'); $('#mO').onclick=()=>setMode('obs'); $('#oH').onchange=()=>{if(frozen)compute();};
 
 /* avvio: permessi */
