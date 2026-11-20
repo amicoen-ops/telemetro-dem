@@ -14,7 +14,14 @@ video,#shot{position:absolute;inset:0;width:100%;height:100%;background:#000}
 video{object-fit:cover}
 #shot{display:none;object-fit:contain}
 #cross{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;pointer-events:none}
-#dot{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--red);border:2px solid #fff;box-shadow:0 0 0 1px #000,0 0 8px rgba(255,59,48,.8);pointer-events:none;left:50%;top:50%}
+#dot{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--red);border:1.5px solid #fff;box-shadow:0 0 0 1px #000,0 0 8px rgba(255,59,48,.8);pointer-events:none;left:50%;top:50%}
+#dot2{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#0a84ff;border:1.5px solid #fff;box-shadow:0 0 0 1px #000,0 0 8px rgba(10,132,255,.8);pointer-events:none;display:none}
+.seg{display:flex;gap:6px;margin-bottom:8px}.seg button{flex:1;padding:8px}.seg button.on{background:var(--red);border-color:var(--red);font-weight:700}
+.known{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0}.known input{width:90px}
+#loupe{position:absolute;top:calc(env(safe-area-inset-top) + 46px);left:50%;transform:translateX(-50%);width:190px;height:190px;border-radius:50%;border:3px solid #111;box-shadow:0 0 0 1px rgba(255,255,255,.45),0 6px 20px rgba(0,0,0,.6);display:none;touch-action:none;background:#000}
+#lMag{position:absolute;top:calc(env(safe-area-inset-top) + 222px);left:50%;transform:translateX(-50%);display:none;pointer-events:none}
+#zWrap{position:absolute;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 112px);display:flex;align-items:center;gap:10px}
+#zWrap input{flex:1;width:auto;accent-color:var(--red)}
 #hud{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
 .chip.warn{color:var(--warn)}
@@ -66,6 +73,10 @@ select{text-align:left;width:150px}
     <circle cx="70" cy="70" r="26" fill="none" stroke="#fff" stroke-width="1" opacity=".5"/>
   </svg>
   <div id="dot"></div>
+  <div id="dot2"></div>
+  <canvas id="loupe" width="380" height="380"></canvas>
+  <div class="chip" id="lMag">×4 · tocca per cambiare</div>
+  <div id="zWrap" class="hidden"><span class="chip">Zoom</span><input id="zR" type="range" min="1" max="1" step="0.1" value="1"><span class="chip" id="zV">1.0×</span></div>
   <div id="hud">
     <div class="chip" id="hGps">GPS —</div>
     <div class="chip" id="hAlt">Quota —</div>
@@ -81,6 +92,9 @@ select{text-align:left;width:150px}
   </div>
   <div id="sheet" class="sheet hidden">
     <div class="handle"></div>
+    <div class="seg"><button id="mT" class="on">Terreno</button><button id="mO">Ostacolo</button></div>
+    <div class="sub hidden" id="oHelp">Punto <b style="color:var(--red)">rosso</b> alla base dell'ostacolo (dove tocca terra), punto <b style="color:#0a84ff">blu</b> in cima.</div>
+    <div class="known hidden" id="oKnown">Altezza nota (m) <input id="oH" type="number" step="0.1" placeholder="facolt."> per la distanza dalla dimensione angolare</div>
     <div class="big" id="rDist">—</div>
     <div class="sub" id="rRange"></div>
     <div class="grid">
@@ -98,7 +112,7 @@ select{text-align:left;width:150px}
 
 <div id="start">
   <h1>Telemetro DEM</h1>
-  <p>Inquadra con il crocino e premi MISURA. Sulla foto congelata tocca o trascina il punto rosso sull'oggetto: l'app proietta il raggio sul modello del terreno e calcola distanza, quota del punto e planata.</p>
+  <p>Inquadra con il crocino e premi MISURA. Sulla foto congelata tocca per piazzare il punto, poi trascina per la regolazione fine guardando la lente in alto: l'app proietta il raggio sul modello del terreno e calcola distanza, quota del punto e planata.</p>
   <p>Servono fotocamera, posizione e sensori di movimento. Tieni il telefono in verticale. Prototipo: non usarlo come unico riferimento in volo.</p>
   <button id="bStart">Avvia</button>
   <p id="startErr" class="note"></p>
@@ -127,8 +141,9 @@ const S={fov:50,altMode:'gps',manAlt:300,agl:1.7,geoid:47,decl:3.5,comp:0,unc:0.
 try{Object.assign(S,JSON.parse(localStorage.getItem('telemetro-dem')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('telemetro-dem',JSON.stringify(S))}catch(e){}};
 
-let pos=null, samples=[], hasAbs=false, iosOff=null, srcLabel='', cap=null, frozen=false, dotX=0, dotY=0;
-const vid=$('#vid'), shot=$('#shot'), dot=$('#dot'), stage=$('#stage');
+let pos=null, samples=[], hasAbs=false, iosOff=null, srcLabel='', cap=null, frozen=false, dotX=0, dotY=0, dot2X=0, dot2Y=0, mode='terrain', active=1, camZoom=1, track=null, lMag=4;
+const LMAGS=[2,4,8,16];
+const vid=$('#vid'), shot=$('#shot'), dot=$('#dot'), dot2=$('#dot2'), stage=$('#stage'), loupe=$('#loupe');
 
 /* ---------- utilità ---------- */
 const n360=a=>((a%360)+360)%360, n180=a=>{a=n360(a);return a>180?a-360:a};
@@ -162,8 +177,8 @@ function avgM(){
   return M;
 }
 // direzione di un punto immagine (u,v in [-1,1], v verso l'alto) → azimut/elevazione veri
-function dirFor(M,u,v,fw,fh){
-  const th=Math.tan(S.fov*D2R/2), tv=th*fh/fw;
+function dirFor(M,u,v,fw,fh,z){
+  const th=Math.tan(S.fov*D2R/2)/(z||1), tv=th*fh/fw;
   let d=[u*th,v*tv,-1]; const n=Math.hypot(...d); d=d.map(x=>x/n);
   const e=[0,1,2].map(i=>M[i][0]*d[0]+M[i][1]*d[1]+M[i][2]*d[2]);
   return {az:n360(Math.atan2(e[0],e[1])*R2D), el:Math.asin(Math.max(-1,Math.min(1,e[2])))*R2D};
@@ -236,8 +251,29 @@ function imgRect(){ // rettangolo della foto congelata (object-fit: contain)
   const W=stage.clientWidth,H=stage.clientHeight,fw=cap.fw,fh=cap.fh,sc=Math.min(W/fw,H/fh);
   return{x:(W-fw*sc)/2,y:(H-fh*sc)/2,w:fw*sc,h:fh*sc};
 }
-function placeDot(x,y){dotX=x;dotY=y;dot.style.left=x+'px';dot.style.top=y+'px';}
-function dotUV(){const r=imgRect();return{u:((dotX-r.x)/r.w)*2-1,v:-(((dotY-r.y)/r.h)*2-1)};}
+function placeDot(x,y){dotX=x;dotY=y;dot.style.left=x+'px';dot.style.top=y+'px';drawLoupe();}
+function placeDot2(x,y){dot2X=x;dot2Y=y;dot2.style.left=x+'px';dot2.style.top=y+'px';drawLoupe();}
+function drawLoupe(){
+  if(!frozen||!cap)return;
+  const r=imgRect(), x=active===2&&mode==='obs'?dot2X:dotX, y=active===2&&mode==='obs'?dot2Y:dotY;
+  const ix=(x-r.x)/r.w*cap.fw, iy=(y-r.y)/r.h*cap.fh, L=loupe.width, sw=(190/(r.w/cap.fw))/lMag, g=loupe.getContext('2d');
+  g.fillStyle='#000';g.fillRect(0,0,L,L);g.imageSmoothingEnabled=lMag<8;
+  g.drawImage(shot,ix-sw/2,iy-sw/2,sw,sw,0,0,L,L);
+  const c=L/2, col=active===2&&mode==='obs'?'#0a84ff':'#ff3b30';
+  g.lineWidth=5;g.strokeStyle='rgba(0,0,0,.6)';
+  const ln=(a,b,c2,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c2,d);g.stroke();};
+  for(const[w,st]of[[5,'rgba(0,0,0,.6)'],[2,col]]){g.lineWidth=w;g.strokeStyle=st;ln(0,c,c-14,c);ln(c+14,c,L,c);ln(c,0,c,c-14);ln(c,c+14,c,L);}
+  g.fillStyle=col;g.beginPath();g.arc(c,c,2.5,0,7);g.fill();
+}
+function uvAt(x,y){const r=imgRect();return{u:((x-r.x)/r.w)*2-1,v:-(((y-r.y)/r.h)*2-1)};}
+function dotUV(){return uvAt(dotX,dotY);}
+function setMode(m){
+  mode=m; $('#mT').classList.toggle('on',m==='terrain'); $('#mO').classList.toggle('on',m==='obs');
+  $('#oHelp').classList.toggle('hidden',m!=='obs'); $('#oKnown').classList.toggle('hidden',m!=='obs');
+  dot2.style.display=m==='obs'&&frozen?'block':'none';
+  if(m==='obs'&&frozen){const r=imgRect();placeDot2(dotX,Math.max(r.y+8,dotY-r.h*0.15));}
+  if(frozen)compute();
+}
 
 function hud(){
   if(pos){$('#hGps').textContent='GPS ±'+Math.round(pos.accuracy)+' m';$('#hAlt').textContent=pos.altitude!=null?'Quota GPS '+Math.round(pos.altitude-S.geoid)+' m':'Quota GPS —';}
@@ -245,7 +281,7 @@ function hud(){
   if(M){
     let u=0,v=0,fw=vid.videoWidth||9,fh=vid.videoHeight||16;
     if(frozen){({u,v}=dotUV());fw=cap.fw;fh=cap.fh;}
-    const d=dirFor(M,u,v,fw,fh);
+    const d=dirFor(M,u,v,fw,fh,frozen?cap.z:camZoom);
     $('#hAz').textContent='Az '+d.az.toFixed(1)+'°';$('#hEl').textContent='El '+(d.el>=0?'+':'')+d.el.toFixed(2)+'°';
   }
   const hs=$('#hSrc'); hs.textContent=srcLabel; hs.classList.toggle('hidden',!srcLabel);
@@ -258,28 +294,31 @@ async function capture(){
   if(!pos){alert('In attesa della posizione GPS.');return;}
   const fw=vid.videoWidth,fh=vid.videoHeight; if(!fw){alert('Fotocamera non pronta.');return;}
   shot.width=fw;shot.height=fh;shot.getContext('2d').drawImage(vid,0,0,fw,fh);
-  cap={M,fw,fh,lat:pos.latitude,lon:pos.longitude,acc:pos.accuracy};
+  cap={M,fw,fh,lat:pos.latitude,lon:pos.longitude,acc:pos.accuracy,z:camZoom};
+  loupe.style.display='block';$('#lMag').style.display='block';$('#zWrap').classList.add('hidden');
   frozen=true; shot.style.display='block'; vid.style.visibility='hidden';
   $('#cross').classList.add('hidden'); $('#bar').classList.add('hidden'); $('#sheet').classList.remove('hidden');
   const r=imgRect(); placeDot(r.x+r.w/2,r.y+r.h/2);
-  compute();
+  if(mode==='obs')setMode('obs'); else compute();
 }
 function reset(){
   frozen=false;cap=null;shot.style.display='none';vid.style.visibility='visible';
   $('#cross').classList.remove('hidden');$('#bar').classList.remove('hidden');$('#sheet').classList.add('hidden');
-  dot.style.left='50%';dot.style.top='50%';
+  dot.style.left='50%';dot.style.top='50%';dot2.style.display='none';
+  loupe.style.display='none';$('#lMag').style.display='none';if(track&&track.getCapabilities&&track.getCapabilities().zoom)$('#zWrap').classList.remove('hidden');
 }
 let seq=0;
 async function compute(){
   const my=++seq; $('#busy').classList.remove('hidden');
-  const{u,v}=dotUV(), d=dirFor(cap.M,u,v,cap.fw,cap.fh);
+  const{u,v}=dotUV(), d=dirFor(cap.M,u,v,cap.fw,cap.fh,cap.z);
   try{
     const ob=await observer(cap.lat,cap.lon);
     const els=[d.el,d.el+(+S.unc),d.el-(+S.unc)];
     for(const e of els)await prefetchRay(cap.lat,cap.lon,ob.h,d.az,e);
     if(my!==seq)return;
     const[hit,hA,hB]=els.map(e=>cast(cap.lat,cap.lon,ob.h,d.az,e));
-    show(d,ob,hit,hA,hB);
+    if(mode==='obs'){const{u:u2,v:v2}=uvAt(dot2X,dot2Y);showObs(d,dirFor(cap.M,u2,v2,cap.fw,cap.fh,cap.z),ob,hit);}
+    else show(d,ob,hit,hA,hB);
   }catch(e){$('#rNote').textContent='Errore: '+e.message;}
   finally{if(my===seq)$('#busy').classList.add('hidden');}
 }
@@ -309,19 +348,61 @@ function show(d,ob,hit,hA,hB){
   }
   $('#rLL').textContent=hit.lat.toFixed(5)+', '+hit.lon.toFixed(5);
   $('#rMap').href=`https://www.openstreetmap.org/?mlat=${hit.lat.toFixed(6)}&mlon=${hit.lon.toFixed(6)}#map=14/${hit.lat.toFixed(5)}/${hit.lon.toFixed(5)}`;
+  if(ob.h-ob.g<=30)notes.push('Il modello contiene solo il terreno nudo: alberi, edifici e ostacoli vicini non ci sono. Se il punto è su un ostacolo usa la modalità Ostacolo.');
+  $('#rNote').textContent=notes.join(' ');
+}
+
+/* modalità ostacolo: distanza dalla base + altezza dalla cima */
+function showObs(dB,dT,ob,hit){
+  const t=x=>Math.tan(x*D2R), U=+S.unc, onGround=ob.h-ob.g<=30, Hk=parseFloat($('#oH').value);
+  $('#rAz').textContent=dB.az.toFixed(1)+'°';
+  $('#rEl').textContent='base '+(dB.el>=0?'+':'')+dB.el.toFixed(2)+'° · cima '+(dT.el>=0?'+':'')+dT.el.toFixed(2)+'°';
+  $('#rGlide').className='glide hidden'; $('#rLL').textContent=''; $('#rMap').removeAttribute('href');
+  const notes=[]; let d=null, lo=null, hi=null, how='';
+  const ang=t(dT.el)-t(dB.el);
+  if(Hk>0&&ang>0.0005){ // stadimetria: altezza nota / dimensione angolare
+    d=Hk/ang; const angLo=t(dT.el+U/2)-t(dB.el-U/2), angHi=t(dT.el-U/2)-t(dB.el+U/2);
+    lo=Hk/angLo; hi=angHi>0?Hk/angHi:Infinity; how='dalla dimensione angolare ('+Hk+' m)';
+  }else if(onGround){ // terreno piano attorno a te: altezza occhi / depressione della base
+    const agl=Math.max(0.3,ob.h-ob.g);
+    if(dB.el<-0.05){d=agl/t(-dB.el);lo=agl/t(-dB.el+U);hi=-dB.el-U>0.02?agl/t(-dB.el-U):Infinity;how='dalla base, terreno piano, occhi a '+agl.toFixed(1)+' m';}
+    if(!(Hk>0))notes.push('Da terra la base è quasi orizzontale: precisione scarsa. Inserisci un\'altezza nota (piano ≈ 3 m, porta ≈ 2,1 m) per una misura molto migliore.');
+  }else if(hit&&!hit.err){d=hit.s;how='dalla base sul modello del terreno';}
+  if(d==null){
+    $('#rDist').textContent='Base non valida';
+    $('#rRange').textContent='Metti il punto rosso dove l\'ostacolo tocca terra (sotto l\'orizzonte).';
+    $('#rT').textContent='—';$('#rDh').textContent='—';$('#rNote').textContent=notes.join(' ');return;
+  }
+  $('#rDist').textContent='Ostacolo a '+fmtKm(d);
+  $('#rRange').textContent='Con ±'+U+'°: '+fmtKm(lo)+' – '+(isFinite(hi)?fmtKm(hi):'oltre')+' · '+how+((!isFinite(hi)||(hi-lo)/d>0.6)?' — poco affidabile':'');
+  const H=d*ang;
+  $('#rT').textContent=(Hk>0?'nota '+Hk+' m':'≈ '+(H<10?H.toFixed(1):Math.round(H))+' m')+' (altezza)';
+  $('#rDh').textContent=Math.round(ob.h)+' m ('+ob.src+')';
   $('#rNote').textContent=notes.join(' ');
 }
 
 /* trascinamento del punto rosso sulla foto */
-let dragging=false;
-function ptr(e){
-  if(!frozen)return; if(e.target.closest('.sheet'))return;
-  const r=imgRect(),x=Math.max(r.x,Math.min(r.x+r.w,e.clientX)),y=Math.max(r.y,Math.min(r.y+r.h,e.clientY));
-  placeDot(x,y);
+let dragging=false, sx=0, sy=0, ox=0, oy=0, moved=false;
+const FINE=0.25; // trascinando, il punto si muove a 1/4 del dito: regolazione fine
+function setPt(x,y){
+  const r=imgRect();x=Math.max(r.x,Math.min(r.x+r.w,x));y=Math.max(r.y,Math.min(r.y+r.h,y));
+  if(mode==='obs'&&active===2)placeDot2(x,y); else placeDot(x,y);
 }
-stage.addEventListener('pointerdown',e=>{if(!frozen||e.target.closest('.sheet'))return;dragging=true;ptr(e);});
+function ptr(e){
+  const dx=e.clientX-sx, dy=e.clientY-sy;
+  if(!moved&&Math.hypot(dx,dy)>6)moved=true;
+  if(moved)setPt(ox+dx*FINE,oy+dy*FINE);
+}
+stage.addEventListener('pointerdown',e=>{
+  if(!frozen||e.target.closest('.sheet'))return;
+  if(e.target===loupe){lMag=LMAGS[(LMAGS.indexOf(lMag)+1)%LMAGS.length];$('#lMag').textContent='×'+lMag+' · tocca per cambiare';drawLoupe();return;}
+  active=(mode==='obs'&&Math.hypot(e.clientX-dot2X,e.clientY-dot2Y)<Math.hypot(e.clientX-dotX,e.clientY-dotY))?2:1;
+  sx=e.clientX;sy=e.clientY;moved=false;dragging=true;
+  if(active===2){ox=dot2X;oy=dot2Y;}else{ox=dotX;oy=dotY;}
+  drawLoupe();
+});
 stage.addEventListener('pointermove',e=>{if(dragging)ptr(e);});
-stage.addEventListener('pointerup',()=>{if(dragging){dragging=false;compute();}});
+stage.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;if(!moved)setPt(e.clientX,e.clientY);compute();});
 stage.addEventListener('pointercancel',()=>{dragging=false;});
 
 /* impostazioni */
@@ -329,21 +410,28 @@ const map={sFov:'fov',sAltMode:'altMode',sManAlt:'manAlt',sAgl:'agl',sGeoid:'geo
 $('#bSet').onclick=()=>{for(const[id,k]of Object.entries(map))$('#'+id).value=S[k];$('#settings').classList.remove('hidden');};
 $('#bSetClose').onclick=()=>{for(const[id,k]of Object.entries(map)){const v=$('#'+id).value;S[k]=k==='altMode'?v:(+v||0);}if(S.fov<5)S.fov=50;if(S.glide<=0)S.glide=8;save();$('#settings').classList.add('hidden');if(frozen)compute();};
 $('#bShoot').onclick=capture; $('#bNew').onclick=reset;
+$('#mT').onclick=()=>setMode('terrain'); $('#mO').onclick=()=>setMode('obs'); $('#oH').onchange=()=>{if(frozen)compute();};
 
 /* avvio: permessi */
 $('#bStart').onclick=async()=>{
   const err=$('#startErr'); err.textContent='';
   try{
     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
-      const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')throw new Error('Permesso sensori negato');
+      try{const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')srcLabel='Sensori di movimento negati dal browser';}catch(e){srcLabel='Sensori di movimento non autorizzati';}
     }
     window.addEventListener('deviceorientationabsolute',e=>onOri(e,true));
     window.addEventListener('deviceorientation',e=>onOri(e,false));
     const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     vid.srcObject=st; await vid.play();
+    track=st.getVideoTracks()[0];
+    try{const cz=track.getCapabilities&&track.getCapabilities().zoom;
+      if(cz&&cz.max>cz.min){const zr=$('#zR');zr.min=cz.min;zr.max=Math.min(cz.max,10);zr.step=cz.step||0.1;zr.value=track.getSettings().zoom||cz.min;camZoom=+zr.value;$('#zV').textContent=camZoom.toFixed(1)+'×';$('#zWrap').classList.remove('hidden');
+        zr.oninput=async()=>{try{await track.applyConstraints({advanced:[{zoom:+zr.value}]});camZoom=+zr.value;$('#zV').textContent=camZoom.toFixed(1)+'×';}catch(e){}};}
+    }catch(e){}
     navigator.geolocation.watchPosition(p=>{pos=p.coords;},e=>{$('#hGps').textContent='GPS: '+e.message;},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
     try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{});}catch(e){}
     $('#start').classList.add('hidden');
+    setTimeout(()=>{if(!samples.length)srcLabel='Nessun dato dai sensori: in Brave consenti \'Sensori di movimento\' o apri in Chrome';},2500);
   }catch(e){err.textContent='Impossibile avviare: '+e.message+'. Serve HTTPS e i permessi per fotocamera, posizione e sensori.';}
 };
 })();
