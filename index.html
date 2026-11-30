@@ -30,6 +30,13 @@ video{object-fit:cover}
 #mapBar .info{flex:1;font-variant-numeric:tabular-nums}
 #mapBar a{color:var(--fg)}
 .pin{width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000}
+#tour{position:fixed;inset:0;z-index:60;pointer-events:auto}
+#tHole{position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,.72);border:2px solid var(--red);transition:all .25s;pointer-events:none}
+#tCard{position:absolute;left:16px;right:16px;background:#15181b;border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+#tCard h3{margin:0 0 6px;font-size:17px}#tCard p{margin:0 0 12px;color:#cfd4d8;font-size:14px}
+#tCard .tb{display:flex;gap:8px;align-items:center}#tCard .tb span{flex:1;color:var(--muted);font-size:12px}
+#tNext{background:var(--red);border:none;font-weight:700}
+#bHelp{width:46px;height:46px;border-radius:50%;padding:0;font-weight:700;font-size:18px}
 #hud{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
 .chip.warn{color:var(--warn)}
@@ -96,7 +103,7 @@ select{text-align:left;width:150px}
   <div id="bar">
     <button id="bSet" aria-label="Impostazioni">⚙ Impostazioni</button>
     <button id="bShoot">MISURA</button>
-    <span style="width:110px"></span>
+    <span style="width:110px;display:flex;justify-content:flex-end"><button id="bHelp" aria-label="Guida">?</button></span>
   </div>
   <div id="sheet" class="sheet hidden">
     <div class="handle"></div>
@@ -125,6 +132,8 @@ select{text-align:left;width:150px}
   <button id="bStart">Avvia</button>
   <p id="startErr" class="note"></p>
 </div>
+
+<div id="tour" class="hidden"><div id="tHole"></div><div id="tCard"><h3 id="tT"></h3><p id="tP"></p><div class="tb"><span id="tN"></span><button id="tSkip">Salta</button><button id="tNext">Avanti</button></div></div></div>
 
 <div id="mapWrap" class="hidden">
   <div id="map"></div>
@@ -459,6 +468,34 @@ $('#rMap').onclick=()=>{
   setTimeout(()=>{lmap.invalidateSize();lmap.fitBounds(L.latLngBounds(pts).pad(0.25),{maxZoom:16});},50);
 };
 $('#mapClose').onclick=()=>$('#mapWrap').classList.add('hidden');
+
+/* ---------- guida con tour iniziale ---------- */
+const TOUR=[
+  {t:'Benvenuto nel Telemetro DEM',p:'Misura la distanza reale di montagne, rocce e ostacoli puntando il telefono. Ti mostro in 8 passi come funziona. Puoi riaprire questa guida in ogni momento con il pulsante ?.'},
+  {sel:'#cross',t:'1 · Il crocino',p:'Inquadra l\'oggetto con il crocino al centro. Tieni il telefono in verticale e fermo: l\'app fa la media dei sensori per ridurre il tremolio.'},
+  {sel:'#hud',t:'2 · I dati in tempo reale',p:'Precisione GPS, quota, rilevamento vero (Az) e angolo verticale (El) di dove stai puntando. Se compare un avviso giallo, i sensori non sono affidabili.'},
+  {sel:'#zWrap',t:'3 · Zoom',p:'Se il telefono lo supporta, zooma prima dello scatto: su una vetta lontana dà più dettaglio vero. Lo zoom è già considerato nel calcolo.'},
+  {sel:'#bShoot',t:'4 · MISURA',p:'Congela la foto. Tocca per piazzare il punto rosso sull\'oggetto, poi trascina il dito ovunque: il punto si muove a 1/4 della velocità per la regolazione fine. In alto la lente ingrandisce la zona (toccala per ×2, ×4, ×8, ×16).'},
+  {t:'5 · Terreno o Ostacolo',p:'Terreno: il raggio viene proiettato sul modello del terreno (vette, creste, prati). Ostacolo: per alberi, edifici, tralicci, che il modello non contiene. Punto rosso alla base, blu in cima; se conosci l\'altezza scrivila per la misura più precisa.'},
+  {t:'6 · Il risultato',p:'Distanza in km e NM con l\'intervallo di incertezza, quota del punto e dislivello. In volo vedi anche se il punto è raggiungibile in planata con l\'efficienza impostata.'},
+  {t:'7 · Mappa',p:'Il pulsante Mappa mostra punto di scatto (blu), bersaglio (rosso) e la linea tra i due, su mappa topografica, stradale o satellite.'},
+  {sel:'#bSet',t:'8 · Impostazioni',p:'Correzione della bussola, declinazione magnetica, quota manuale, incertezza angolare ed efficienza di planata del tuo aereo. Prototipo: non usarlo come unico riferimento in volo.'}
+];
+let tI=0;
+function tourShow(){
+  const st=TOUR[tI], hole=$('#tHole'), card=$('#tCard');
+  $('#tT').textContent=st.t; $('#tP').textContent=st.p; $('#tN').textContent=(tI+1)+' / '+TOUR.length;
+  $('#tNext').textContent=tI===TOUR.length-1?'Inizia':'Avanti';
+  const el=st.sel&&$(st.sel), r=el&&el.offsetParent!==null?el.getBoundingClientRect():null;
+  if(r&&r.width){hole.style.display='block';hole.style.left=(r.left-6)+'px';hole.style.top=(r.top-6)+'px';hole.style.width=(r.width+12)+'px';hole.style.height=(r.height+12)+'px';
+    const below=r.top<innerHeight/2; card.style.top=below?(r.bottom+18)+'px':'auto'; card.style.bottom=below?'auto':(innerHeight-r.top+18)+'px';}
+  else{hole.style.display='block';hole.style.left='50%';hole.style.top='50%';hole.style.width='0';hole.style.height='0';card.style.top='30%';card.style.bottom='auto';}
+}
+function tourStart(){tI=0;$('#tour').classList.remove('hidden');tourShow();}
+function tourEnd(){$('#tour').classList.add('hidden');try{localStorage.setItem('telemetro-tour','1')}catch(e){}}
+$('#tNext').onclick=()=>{if(++tI>=TOUR.length)tourEnd();else tourShow();};
+$('#tSkip').onclick=tourEnd; $('#bHelp').onclick=tourStart;
+window.__tourFirst=()=>{let seen=false;try{seen=localStorage.getItem('telemetro-tour')==='1'}catch(e){}if(!seen)setTimeout(tourStart,600);};
 $('#mT').onclick=()=>setMode('terrain'); $('#mO').onclick=()=>setMode('obs'); $('#oH').onchange=()=>{if(frozen)compute();};
 
 /* avvio: permessi */
@@ -480,6 +517,7 @@ $('#bStart').onclick=async()=>{
     navigator.geolocation.watchPosition(p=>{pos=p.coords;},e=>{$('#hGps').textContent='GPS: '+e.message;},{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
     try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{});}catch(e){}
     $('#start').classList.add('hidden');
+    window.__tourFirst();
     setTimeout(()=>{if(!samples.length)srcLabel='Nessun dato dai sensori: in Brave consenti \'Sensori di movimento\' o apri in Chrome';},2500);
   }catch(e){err.textContent='Impossibile avviare: '+e.message+'. Serve HTTPS e i permessi per fotocamera, posizione e sensori.';}
 };
