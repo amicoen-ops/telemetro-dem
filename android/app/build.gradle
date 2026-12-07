@@ -17,13 +17,13 @@ android {
         }
     }
     signingConfigs {
-        // chiave dell'app creata da GitHub Actions alla prima compilazione, cifrata nel repository
-        // (password nel secret KEYSTORE_PASSWORD): ogni APK si installa sopra la precedente
+        // chiave usa e getta creata da GitHub Actions a ogni compilazione (nessuna chiave fissa per scelta):
+        // ogni APK ha una firma diversa, quindi per aggiornare va disinstallata la versione precedente
         release {
-            storeFile file("../../keystore/telemetro.keystore")
-            storePassword System.getenv("KEYSTORE_PASSWORD")
+            storeFile file(System.getenv("SIGN_KEYSTORE") ?: "../../build-key.p12")
+            storePassword System.getenv("SIGN_PASSWORD")
             keyAlias "telemetro"
-            keyPassword System.getenv("KEYSTORE_PASSWORD")
+            keyPassword System.getenv("SIGN_PASSWORD")
         }
     }
     buildTypes {

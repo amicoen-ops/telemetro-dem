@@ -5,7 +5,7 @@
 - Permessi: fotocamera, posizione precisa; schermo bloccato in verticale.
 - Icona propria (crocino rosso su montagna, fondo nero).
 - Compilazione automatica su GitHub Actions a ogni push su `main`, APK firmato pubblicato nelle Release (`build-N`).
-- Firma con chiave unica cifrata nella repo (password nel secret `KEYSTORE_PASSWORD`), così ogni APK si installa sopra il precedente.
+- Firma con una chiave usa e getta creata a ogni compilazione: nessun secret da configurare e nessuna chiave salvata nella repo. Conseguenza: per aggiornare l'app va disinstallata la versione precedente.
 - Numero di versione visibile in fondo alle Impostazioni (`Versione app 0.1.N`; sulla pagina web `Versione web`).
 
 ## 2026-11-30 — Guida

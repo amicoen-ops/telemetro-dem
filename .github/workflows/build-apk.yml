@@ -40,30 +40,18 @@ jobs:
           VERSION_NAME: 0.1.${{ github.run_number }}
         run: npm run build && npx cap sync android
 
-      - name: Chiave di firma (cifrata nel repository, la password è nel secret KEYSTORE_PASSWORD)
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      - name: Chiave di firma usa e getta (generata qui e scartata alla fine della compilazione)
         run: |
-          if [ -z "$KEYSTORE_PASSWORD" ]; then echo "::error::Manca il secret KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)"; exit 1; fi
-          if [ ! -f keystore/telemetro.keystore.enc ]; then
-            # prima compilazione: crea la chiave dell'app, la cifra con il secret e la salva nel repository
-            mkdir -p keystore
-            keytool -genkeypair -keystore keystore/telemetro.keystore -storetype PKCS12 -alias telemetro -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD -dname "CN=Telemetro DEM, O=Enrico D'Amico, C=IT"
-            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in keystore/telemetro.keystore -out keystore/telemetro.keystore.enc -pass env:KEYSTORE_PASSWORD
-            git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add keystore/telemetro.keystore.enc
-            git commit -m "Chiave di firma dell'app (cifrata) [skip ci]"
-            git push
-          else
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in keystore/telemetro.keystore.enc -out keystore/telemetro.keystore -pass env:KEYSTORE_PASSWORD \
-              || { echo "::error::La password nel secret KEYSTORE_PASSWORD non apre la chiave keystore/telemetro.keystore.enc"; exit 1; }
-          fi
+          SIGN_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$SIGN_PASSWORD"
+          echo "SIGN_PASSWORD=$SIGN_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGN_KEYSTORE=$RUNNER_TEMP/build-key.p12" >> "$GITHUB_ENV"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/build-key.p12" -storetype PKCS12 -alias telemetro -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$SIGN_PASSWORD" -keypass "$SIGN_PASSWORD" -dname "CN=Telemetro DEM, O=Enrico D'Amico, C=IT"
 
       - name: Compila e firma
         working-directory: android
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 0.1.${{ github.run_number }}
         run: |
@@ -90,6 +78,6 @@ jobs:
           name: Telemetro DEM 0.1.${{ github.run_number }}
           make_latest: true
           body: |
-            Scarica il file .apk dal telefono e installalo (sopra la versione precedente, le impostazioni restano).
+            Scarica il file .apk dal telefono e installalo. Se hai già una versione precedente, disinstallala prima: ogni APK ha una firma diversa.
             Al primo avvio concedi fotocamera e posizione.
           files: Telemetro-DEM-0.1.${{ github.run_number }}.apk
