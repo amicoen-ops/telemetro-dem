@@ -2,7 +2,10 @@
 
 App web per misurare con il cellulare la distanza reale di montagne, rocce e ostacoli, anche in volo.
 
-**Apri sul telefono:** https://amicoen-ops.github.io/telemetro-dem/ (meglio in Chrome; in Brave consentire i sensori di movimento).
+Due modi per usarla, con la stessa identica pagina:
+
+- **App Android (APK):** scarica l'ultimo file `.apk` da [Releases](https://github.com/amicoen-ops/telemetro-dem/releases/latest) e installalo. Le versioni successive si installano sopra, le impostazioni restano. Al primo avvio concedi fotocamera e posizione.
+- **Pagina web:** https://amicoen-ops.github.io/telemetro-dem/ (meglio in Chrome; in Brave consentire i sensori di movimento).
 
 ## Come funziona
 1. Inquadra con il crocino e premi **MISURA**: la foto si congela.
@@ -18,3 +21,22 @@ Al primo avvio parte una guida a passi; si riapre con il pulsante **?**.
 - La precisione dipende da bussola e inclinazione del telefono (circa ±0,2–0,3°): l'app mostra sempre l'intervallo.
 - Servono rete (tile del terreno e mappa), HTTPS e i permessi per fotocamera, posizione e sensori.
 - Prototipo: non usarlo come unico riferimento in volo.
+
+## Struttura della repo
+| Percorso | Cosa contiene |
+|---|---|
+| `index.html` | L'app intera (HTML, CSS, JavaScript). È la pagina di GitHub Pages e la stessa che finisce nell'APK |
+| `tools/build.mjs` | Copia `index.html` in `www/` e scrive il numero di versione dell'app (visibile in Impostazioni) |
+| `capacitor.config.json`, `package.json` | Configurazione Capacitor (id app `it.amicoen.telemetrodem`) |
+| `android/` | Progetto Android generato da Capacitor: permessi fotocamera/posizione, schermo verticale, icona, firma |
+| `.github/workflows/build-apk.yml` | Compila l'APK a ogni modifica su `main` e lo pubblica nelle Release |
+| `keystore/` | Chiave di firma cifrata (vedi `keystore/LEGGIMI.md`) |
+
+## Come esce un APK nuovo
+1. Si modifica `index.html` (o altro) e si fa push su `main`.
+2. GitHub Actions compila l'APK firmato e crea una Release `build-N` con il file `Telemetro-DEM-0.1.N.apk`.
+3. Se la compilazione fallisce, Actions apre una issue con il registro dell'errore.
+
+Requisito una tantum: il secret **`KEYSTORE_PASSWORD`** in *Settings → Secrets and variables → Actions*. Senza, la compilazione si ferma con un messaggio chiaro.
+
+Le modifiche sono descritte in [CHANGELOG.md](CHANGELOG.md).

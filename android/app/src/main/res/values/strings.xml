@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Telemetro DEM</string>
+    <string name="title_activity_main">Telemetro DEM</string>
+    <string name="package_name">it.amicoen.telemetrodem</string>
+    <string name="custom_url_scheme">it.amicoen.telemetrodem</string>
+</resources>

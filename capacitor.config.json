@@ -1,0 +1,7 @@
+{
+  "appId": "it.amicoen.telemetrodem",
+  "appName": "Telemetro DEM",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "webContentsDebuggingEnabled": false }
+}

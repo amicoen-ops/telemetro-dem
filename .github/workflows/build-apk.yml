@@ -1,0 +1,95 @@
+name: Compila APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Dipendenze
+        run: npm ci --no-audit --no-fund
+
+      - name: Pagina dentro l'app (la stessa di GitHub Pages)
+        env:
+          VERSION_NAME: 0.1.${{ github.run_number }}
+        run: npm run build && npx cap sync android
+
+      - name: Chiave di firma (cifrata nel repository, la password è nel secret KEYSTORE_PASSWORD)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then echo "::error::Manca il secret KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)"; exit 1; fi
+          if [ ! -f keystore/telemetro.keystore.enc ]; then
+            # prima compilazione: crea la chiave dell'app, la cifra con il secret e la salva nel repository
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/telemetro.keystore -storetype PKCS12 -alias telemetro -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD -dname "CN=Telemetro DEM, O=Enrico D'Amico, C=IT"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in keystore/telemetro.keystore -out keystore/telemetro.keystore.enc -pass env:KEYSTORE_PASSWORD
+            git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add keystore/telemetro.keystore.enc
+            git commit -m "Chiave di firma dell'app (cifrata) [skip ci]"
+            git push
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in keystore/telemetro.keystore.enc -out keystore/telemetro.keystore -pass env:KEYSTORE_PASSWORD \
+              || { echo "::error::La password nel secret KEYSTORE_PASSWORD non apre la chiave keystore/telemetro.keystore.enc"; exit 1; }
+          fi
+
+      - name: Compila e firma
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 0.1.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee ../build.log
+
+      - name: Nome del file
+        run: cp android/app/build/outputs/apk/release/app-release.apk Telemetro-DEM-0.1.${{ github.run_number }}.apk
+
+      - name: Registro dell'errore (in una issue, per poterlo leggere da fuori)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '```'; grep -n -E "error:|ERROR|What went wrong|FAILURE|e: " build.log | head -60; echo '---'; tail -80 build.log; echo '```'; } > errore.md || echo "La compilazione si è fermata prima di Gradle: guarda il registro della run ${{ github.run_number }} in Actions." > errore.md
+          gh issue create -R ${{ github.repository }} --title "Compilazione ${{ github.run_number }} fallita" --body-file errore.md || true
+
+      - name: Pubblica l'APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Telemetro DEM 0.1.${{ github.run_number }}
+          make_latest: true
+          body: |
+            Scarica il file .apk dal telefono e installalo (sopra la versione precedente, le impostazioni restano).
+            Al primo avvio concedi fotocamera e posizione.
+          files: Telemetro-DEM-0.1.${{ github.run_number }}.apk
