@@ -73,19 +73,21 @@ textarea{width:100%;height:110px;font:12px monospace;margin-top:8px;display:none
     <option value="brown">Rumore marrone (più cupo)</option>
     <option value="band">Rumore stretto attorno a una frequenza</option>
     <option value="tone">Tono puro (per trovare la frequenza)</option>
+    <option value="phase">Tono in controfase (sperimentale)</option>
   </select>
   <div class="row"><label for="tVol">Volume</label><input type="range" id="tVol" min="0" max="100" step="1"><output id="otVol"></output></div>
   <div class="row"><label for="tFreq">Frequenza</label><input type="range" id="tFreq" min="250" max="12000" step="50"><output id="otFreq"></output></div>
+  <div class="row"><label for="tPhase">Fase</label><input type="range" id="tPhase" min="0" max="360" step="5"><output id="otPhase"></output></div>
   <div class="row"><label for="tEar">Orecchio</label><input type="range" id="tEar" min="-1" max="1" step="0.5"><output id="otEar"></output></div>
   <label class="chk"><input type="checkbox" id="notch"> Togli dai suoni ambientali la fascia attorno a questa frequenza</label>
   <button class="btn" id="bRI">Prova 60 secondi, poi silenzio</button>
   <p class="note" id="riMsg"></p>
-  <p class="note">Tieni il suono appena sotto il livello dell'acufene: si devono sentire entrambi. Un'onda opposta non può cancellarlo: l'acufene non è un suono nell'aria.</p>
+  <p class="note">Tieni il suono appena sotto il livello dell'acufene: si devono sentire entrambi. «Tono in controfase» è una prova sperimentale: trova prima la frequenza, poi muovi piano la Fase. Non alzare il volume per cercare l'effetto; su un acufene simile a un fruscio la fase non ha significato.</p>
 </div>
 
 <div class="card" id="cSet">
   <h2>Impostazioni</h2>
-  <p class="note">Versione 2 (canali separati).</p>
+  <p class="note">Versione 3 (canali separati, tono in controfase).</p>
   <div class="two">
     <button class="btn" id="bCopy">Copia le regolazioni</button>
     <button class="btn" id="bReset">Ripristina tutto</button>
@@ -103,7 +105,7 @@ textarea{width:100%;height:110px;font:12px monospace;margin-top:8px;display:none
 <script>
 'use strict';
 const FREQS=[250,500,750,1000,1500,2000,3000,4000,6000,8000];
-const DEF={mic:true,ear:'L',L:{amb:0.6,eq:FREQS.map(()=>0)},R:{amb:0,eq:FREQS.map(()=>0)},lowcut:80,nr:0,notch:false,tType:'off',tFreq:4500,tVol:10,tEar:-1};
+const DEF={mic:true,ear:'L',L:{amb:0.6,eq:FREQS.map(()=>0)},R:{amb:0,eq:FREQS.map(()=>0)},lowcut:80,nr:0,notch:false,tType:'off',tFreq:4500,tVol:10,tEar:-1,tPhase:180};
 const KEY='provaUdito.v2',KEY1='provaUdito.v1';
 const $=id=>document.getElementById(id);
 let S=load(),ctx=null,stream=null,N={},running=false;
@@ -128,7 +130,7 @@ function show(){
   $('tType').value=S.tType;$('tVol').value=S.tVol;$('tFreq').value=S.tFreq;$('tEar').value=S.tEar;
   FREQS.forEach((f,i)=>{$('eq'+i).value=E.eq[i];$('oeq'+i).textContent=(E.eq[i]>0?'+':'')+E.eq[i]+' dB'});
   $('oamb').textContent=E.amb>0?Math.round(E.amb*100)+'%':'Spento';$('onr').textContent=S.nr+'%';$('olowcut').textContent=S.lowcut+' Hz';
-  $('otVol').textContent=S.tVol+'%';$('otFreq').textContent=fHz(S.tFreq);
+  $('otVol').textContent=S.tVol+'%';$('otFreq').textContent=fHz(S.tFreq);$('tPhase').value=S.tPhase;$('otPhase').textContent=S.tPhase+'°';
   $('otEar').textContent=S.tEar<0?(S.tEar===-1?'Sinistro':'Più sin.'):S.tEar>0?(S.tEar===1?'Destro':'Più des.'):'Entrambi';
 }
 function bind(id,key,num){$(id).addEventListener('input',e=>{S[key]=num?+e.target.value:e.target.value;apply()})}
@@ -173,8 +175,13 @@ function t(param,val){param.setTargetAtTime(val,ctx.currentTime,0.03)}
 function buildTinnitus(){
   if(N.tSrc){try{N.tSrc.stop()}catch(e){}N.tSrc.disconnect();N.tSrc=null}
   if(N.tBand){N.tBand.disconnect();N.tBand=null}
+  if(N.tDelay){N.tDelay.disconnect();N.tDelay=null}
   const k=S.tType;if(k==='off')return;
-  if(k==='tone'){const o=ctx.createOscillator();o.type='sine';o.frequency.value=S.tFreq;o.connect(N.tGain);o.start();N.tSrc=o;return}
+  if(k==='tone'||k==='phase'){const o=ctx.createOscillator();o.type='sine';o.frequency.value=S.tFreq;
+    /* la fase si sposta ritardando il tono: 360 gradi = un periodo */
+    if(k==='phase'){const d=ctx.createDelay(0.05);d.delayTime.value=(S.tPhase/360)/S.tFreq;o.connect(d);d.connect(N.tGain);N.tDelay=d}
+    else o.connect(N.tGain);
+    o.start();N.tSrc=o;return}
   const s=ctx.createBufferSource();s.buffer=noiseBuffer(k==='band'?'white':k);s.loop=true;
   if(k==='band'){const f=ctx.createBiquadFilter();f.type='bandpass';f.frequency.value=S.tFreq;f.Q.value=4;s.connect(f);f.connect(N.tGain);N.tBand=f}
   else s.connect(N.tGain);
@@ -186,11 +193,11 @@ function setParams(){
   if(N.exp)t(N.exp.parameters.get('amount'),S.nr/100);
   if(N.eqL){N.eqL.forEach((f,i)=>t(f.gain,S.L.eq[i]));N.eqR.forEach((f,i)=>t(f.gain,S.R.eq[i]))}
   if(N.notch){t(N.notch.frequency,S.tFreq);t(N.notch.gain,S.notch?-24:0)}
-  const isTone=S.tType==='tone';
+  const isTone=S.tType==='tone'||S.tType==='phase';
   t(N.tGain.gain,S.tType==='off'?0:(S.tVol/100)*(isTone?0.25:0.5));
   t(N.pan.pan,S.tEar);
   if(N.tCur!==S.tType){N.tCur=S.tType;buildTinnitus()}
-  else if(isTone&&N.tSrc)t(N.tSrc.frequency,S.tFreq);
+  else if(isTone&&N.tSrc){t(N.tSrc.frequency,S.tFreq);if(N.tDelay)t(N.tDelay.delayTime,(S.tPhase/360)/S.tFreq)}
   else if(S.tType==='band'&&N.tBand)t(N.tBand.frequency,S.tFreq);
 }
 async function start(){
@@ -257,13 +264,13 @@ buildEq();show();
 $('amb').addEventListener('input',e=>{S[S.ear].amb=+e.target.value;apply()});
 $('earL').addEventListener('click',()=>{S.ear='L';apply()});$('earR').addEventListener('click',()=>{S.ear='R';apply()});
 $('notch').addEventListener('change',e=>{S.notch=e.target.checked;apply()});
-bind('nr','nr',1);bind('lowcut','lowcut',1);bind('tType','tType',0);bind('tVol','tVol',1);bind('tFreq','tFreq',1);bind('tEar','tEar',1);
+bind('nr','nr',1);bind('lowcut','lowcut',1);bind('tType','tType',0);bind('tVol','tVol',1);bind('tFreq','tFreq',1);bind('tEar','tEar',1);bind('tPhase','tPhase',1);
 $('mic').addEventListener('change',e=>{S.mic=e.target.checked;apply()});
 $('bStart').addEventListener('click',()=>running?stop():start());
 $('bFlat').addEventListener('click',()=>{S[S.ear].eq=FREQS.map(()=>0);apply()});
 $('bReset').addEventListener('click',()=>{S=JSON.parse(JSON.stringify(DEF));apply()});
 $('bCopy').addEventListener('click',()=>{const eqo=k=>{const o={};FREQS.forEach((f,i)=>o[f+'Hz']=S[k].eq[i]);return o};
-  const txt=JSON.stringify({sinistro:{volume_ambiente:S.L.amb,equalizzatore_dB:eqo('L')},destro:{volume_ambiente:S.R.amb,equalizzatore_dB:eqo('R')},riduzione_rumore_pct:S.nr,taglio_bassi_Hz:S.lowcut,acufene:{tipo:S.tType,volume_pct:S.tVol,frequenza_Hz:S.tFreq,orecchio:S.tEar,fascia_tolta_dall_ambiente:S.notch}},null,1);
+  const txt=JSON.stringify({sinistro:{volume_ambiente:S.L.amb,equalizzatore_dB:eqo('L')},destro:{volume_ambiente:S.R.amb,equalizzatore_dB:eqo('R')},riduzione_rumore_pct:S.nr,taglio_bassi_Hz:S.lowcut,acufene:{tipo:S.tType,volume_pct:S.tVol,frequenza_Hz:S.tFreq,orecchio:S.tEar,fase_gradi:S.tPhase,fascia_tolta_dall_ambiente:S.notch}},null,1);
   const d=$('dump');d.value=txt;d.style.display='block';
   if(navigator.clipboard)navigator.clipboard.writeText(txt).then(()=>{$('bCopy').textContent='Copiato'},()=>{d.select()});else d.select()});
 let riT=null;const RI_TXT='Prova 60 secondi, poi silenzio';

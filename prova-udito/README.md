@@ -30,9 +30,9 @@ Al primo avvio parte una guida in 6 passi; si riapre con il pulsante **Guida**.
 | Prova 60 secondi | Rumore a banda stretta per 60 s, poi silenzio: serve a osservare se l'acufene cala per un po' (inibizione residua) | Effetto, se c'è, temporaneo |
 | Impostazioni | Salvataggio automatico sul telefono, copia delle regolazioni in testo | |
 
-## Perché non c'è la «cancellazione con onda opposta»
+## «Tono in controfase»: cosa aspettarsi
 
-L'onda in controfase annulla un suono che esiste nell'aria (è il principio delle cuffie a cancellazione). L'acufene non è un'onda nel condotto uditivo: nasce nel sistema uditivo, quindi non c'è nulla con cui l'onda opposta possa sommarsi. Uno studio controllato in doppio cieco sul trattamento «phase-shift» non ha trovato differenze rispetto a un tono normale. Al suo posto l'app offre rumore a banda stretta, fascia tolta dall'ambiente e prova 60 secondi.
+L'onda in controfase annulla un suono che esiste nell'aria (è il principio delle cuffie a cancellazione). L'acufene non è un'onda nel condotto uditivo: nasce nel sistema uditivo, quindi non c'è nulla con cui l'onda opposta possa sommarsi. Uno studio controllato in doppio cieco sul trattamento «phase-shift» non ha trovato differenze rispetto a un tono normale. Dalla versione 3 l'opzione c'è comunque, su richiesta, come prova sperimentale: tipo di suono «Tono in controfase», un tono puro alla frequenza scelta con cursore **Fase** 0–360° (la fase viene spostata ritardando il tono: 360° = un periodo). Stesso volume massimo del tono puro e stesso limitatore. Su un acufene simile a un fruscio la fase non ha significato. Restano disponibili rumore a banda stretta, fascia tolta dall'ambiente e prova 60 secondi.
 
 ## Sicurezza
 
@@ -63,3 +63,4 @@ Le regolazioni stanno in `localStorage` (chiave `provaUdito.v2`). Quelle della v
 
 - 2026-12-25 — prima versione, pubblicata in `telemetro-dem/prova-udito/`.
 - 2026-12-25 — versione 2: canali sinistro/destro separati (volume ed equalizzatore per orecchio; destro spento in partenza), fascia attorno alla frequenza dell'acufene tolta dall'ambiente, prova 60 secondi, suono per l'acufene a sinistra in partenza. Spiegato perché la cancellazione con onda opposta non è realizzabile.
+- 2026-12-25 — versione 3: aggiunto «Tono in controfase (sperimentale)» con cursore Fase 0–360°.
