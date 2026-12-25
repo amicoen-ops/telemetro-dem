@@ -21,12 +21,18 @@ Al primo avvio parte una guida in 6 passi; si riapre con il pulsante **Guida**.
 
 | Sezione | Funzione | Limiti |
 |---|---|---|
-| Ambiente | Microfono del telefono in cuffia, volume 0–200% | Un solo microfono: sempre omnidirezionale |
+| Ambiente | Microfono del telefono in cuffia, volume 0–200% **separato per orecchio sinistro e destro** (0 = quell'orecchio non riceve nulla) | Un solo microfono: sempre omnidirezionale, stesso segnale ai due lati |
 | Riduzione rumore | Espansore verso il basso, 0–100% (fino a −24 dB sul rumore di fondo) | Semplice, a banda unica |
 | Taglio bassi | Filtro passa-alto 40–400 Hz | |
-| Equalizzatore | 10 bande: 250, 500, 750 Hz, 1, 1.5, 2, 3, 4, 6, 8 kHz, ±12 dB | |
+| Equalizzatore | 10 bande: 250, 500, 750 Hz, 1, 1.5, 2, 3, 4, 6, 8 kHz, ±12 dB, **una curva per orecchio** | |
 | Acufene | Rumore bianco, rosa, marrone, a banda stretta, tono puro; volume, frequenza 250 Hz–12 kHz, orecchio sin/des | |
+| Fascia tolta dall'ambiente | Attenua di 24 dB i suoni ambientali attorno alla frequenza dell'acufene (filtro Q 3) | Stessa frequenza del cursore «Frequenza» |
+| Prova 60 secondi | Rumore a banda stretta per 60 s, poi silenzio: serve a osservare se l'acufene cala per un po' (inibizione residua) | Effetto, se c'è, temporaneo |
 | Impostazioni | Salvataggio automatico sul telefono, copia delle regolazioni in testo | |
+
+## Perché non c'è la «cancellazione con onda opposta»
+
+L'onda in controfase annulla un suono che esiste nell'aria (è il principio delle cuffie a cancellazione). L'acufene non è un'onda nel condotto uditivo: nasce nel sistema uditivo, quindi non c'è nulla con cui l'onda opposta possa sommarsi. Uno studio controllato in doppio cieco sul trattamento «phase-shift» non ha trovato differenze rispetto a un tono normale. Al suo posto l'app offre rumore a banda stretta, fascia tolta dall'ambiente e prova 60 secondi.
 
 ## Sicurezza
 
@@ -46,12 +52,14 @@ Al primo avvio parte una guida in 6 passi; si riapre con il pulsante **Guida**.
 Web Audio API, nessuna libreria esterna, nessun dato inviato in rete.
 
 ```
-microfono → passa-alto → espansore (AudioWorklet) → 10 filtri peaking → volume ambiente ┐
+microfono → passa-alto → espansore (AudioWorklet) → fascia acufene ┬→ 10 filtri SIN → volume SIN → canale 0 ┐
+                                                                   └→ 10 filtri DES → volume DES → canale 1 ┤
 rumore/tono → (passa-banda) → volume → bilanciamento sin/des ─────────────────────────────┤→ master → limitatore → cuffie
 ```
 
-Le regolazioni stanno in `localStorage` (chiave `provaUdito.v1`).
+Le regolazioni stanno in `localStorage` (chiave `provaUdito.v2`). Quelle della versione 1, a canale unico, vengono lette una volta e assegnate all'orecchio sinistro.
 
 ## Storia delle modifiche
 
 - 2026-12-25 — prima versione, pubblicata in `telemetro-dem/prova-udito/`.
+- 2026-12-25 — versione 2: canali sinistro/destro separati (volume ed equalizzatore per orecchio; destro spento in partenza), fascia attorno alla frequenza dell'acufene tolta dall'ambiente, prova 60 secondi, suono per l'acufene a sinistra in partenza. Spiegato perché la cancellazione con onda opposta non è realizzabile.

@@ -28,6 +28,7 @@ select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10p
 .warn{color:var(--warn);font-size:14px}
 #status{font-size:14px;color:var(--mut);margin-top:8px;min-height:20px}
 .two{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:flex;gap:8px;margin:8px 0}.seg .btn{flex:1}.btn.sel{background:var(--acc);color:#fff}
 #tour{position:fixed;inset:0;background:rgba(20,30,36,.72);display:none;align-items:center;justify-content:center;padding:18px;z-index:9}
 #tour .box{background:#fff;border-radius:16px;padding:20px;max-width:440px}
 #tour h3{margin:0 0 8px;font-size:19px}
@@ -49,6 +50,8 @@ textarea{width:100%;height:110px;font:12px monospace;margin-top:8px;display:none
 <div class="card" id="cAmb">
   <h2>Ambiente (microfono)</h2>
   <label class="chk"><input type="checkbox" id="mic"> Fai passare i suoni intorno a me</label>
+  <div class="seg"><button class="btn" id="earL">Orecchio sinistro</button><button class="btn" id="earR">Orecchio destro</button></div>
+  <p class="note">Volume ed equalizzatore valgono per l'orecchio <b id="earName"></b>. Volume a zero: quell'orecchio non riceve nulla dal microfono.</p>
   <div class="row"><label for="amb">Volume</label><input type="range" id="amb" min="0" max="2" step="0.05"><output id="oamb"></output></div>
   <div class="row"><label for="nr">Riduz. rumore</label><input type="range" id="nr" min="0" max="100" step="5"><output id="onr"></output></div>
   <div class="row"><label for="lowcut">Taglio bassi</label><input type="range" id="lowcut" min="40" max="400" step="10"><output id="olowcut"></output></div>
@@ -74,11 +77,15 @@ textarea{width:100%;height:110px;font:12px monospace;margin-top:8px;display:none
   <div class="row"><label for="tVol">Volume</label><input type="range" id="tVol" min="0" max="100" step="1"><output id="otVol"></output></div>
   <div class="row"><label for="tFreq">Frequenza</label><input type="range" id="tFreq" min="250" max="12000" step="50"><output id="otFreq"></output></div>
   <div class="row"><label for="tEar">Orecchio</label><input type="range" id="tEar" min="-1" max="1" step="0.5"><output id="otEar"></output></div>
-  <p class="note">Tieni il suono appena sotto il livello dell'acufene: si devono sentire entrambi.</p>
+  <label class="chk"><input type="checkbox" id="notch"> Togli dai suoni ambientali la fascia attorno a questa frequenza</label>
+  <button class="btn" id="bRI">Prova 60 secondi, poi silenzio</button>
+  <p class="note" id="riMsg"></p>
+  <p class="note">Tieni il suono appena sotto il livello dell'acufene: si devono sentire entrambi. Un'onda opposta non può cancellarlo: l'acufene non è un suono nell'aria.</p>
 </div>
 
 <div class="card" id="cSet">
   <h2>Impostazioni</h2>
+  <p class="note">Versione 2 (canali separati).</p>
   <div class="two">
     <button class="btn" id="bCopy">Copia le regolazioni</button>
     <button class="btn" id="bReset">Ripristina tutto</button>
@@ -96,24 +103,31 @@ textarea{width:100%;height:110px;font:12px monospace;margin-top:8px;display:none
 <script>
 'use strict';
 const FREQS=[250,500,750,1000,1500,2000,3000,4000,6000,8000];
-const DEF={mic:true,amb:0.6,lowcut:80,nr:0,eq:FREQS.map(()=>0),tType:'off',tFreq:4500,tVol:10,tEar:0};
-const KEY='provaUdito.v1';
+const DEF={mic:true,ear:'L',L:{amb:0.6,eq:FREQS.map(()=>0)},R:{amb:0,eq:FREQS.map(()=>0)},lowcut:80,nr:0,notch:false,tType:'off',tFreq:4500,tVol:10,tEar:-1};
+const KEY='provaUdito.v2',KEY1='provaUdito.v1';
 const $=id=>document.getElementById(id);
 let S=load(),ctx=null,stream=null,N={},running=false;
 
-function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.eq)&&j.eq.length===FREQS.length)return Object.assign({},DEF,j)}catch(e){}return JSON.parse(JSON.stringify(DEF))}
+function okEar(e){return e&&typeof e.amb==='number'&&Array.isArray(e.eq)&&e.eq.length===FREQS.length}
+function load(){const d=JSON.parse(JSON.stringify(DEF));
+  try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&okEar(j.L)&&okEar(j.R))return Object.assign(d,j)}catch(e){}
+  /* regolazioni della versione 1 (un solo canale): passano all'orecchio sinistro */
+  try{const o=JSON.parse(localStorage.getItem(KEY1));if(o&&Array.isArray(o.eq)&&o.eq.length===FREQS.length){d.L.eq=o.eq;if(typeof o.amb==='number')d.L.amb=o.amb;['lowcut','nr','tFreq','tVol','tEar'].forEach(k=>{if(typeof o[k]==='number')d[k]=o[k]})}}catch(e){}
+  return d}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 /* ---------- interfaccia ---------- */
 const fHz=f=>f>=1000?(f/1000)+' kHz':f+' Hz';
 function buildEq(){const box=$('eq');box.innerHTML='';FREQS.forEach((f,i)=>{const r=document.createElement('div');r.className='row';
   r.innerHTML='<label for="eq'+i+'">'+fHz(f)+'</label><input type="range" id="eq'+i+'" min="-12" max="12" step="1"><output id="oeq'+i+'"></output>';
-  box.appendChild(r);$('eq'+i).addEventListener('input',e=>{S.eq[i]=+e.target.value;apply()})})}
+  box.appendChild(r);$('eq'+i).addEventListener('input',e=>{S[S.ear].eq[i]=+e.target.value;apply()})})}
 function show(){
-  $('mic').checked=S.mic;$('amb').value=S.amb;$('nr').value=S.nr;$('lowcut').value=S.lowcut;
+  const E=S[S.ear];$('mic').checked=S.mic;$('amb').value=E.amb;$('notch').checked=S.notch;
+  $('earL').classList.toggle('sel',S.ear==='L');$('earR').classList.toggle('sel',S.ear==='R');$('earName').textContent=S.ear==='L'?'sinistro':'destro';
+  $('nr').value=S.nr;$('lowcut').value=S.lowcut;
   $('tType').value=S.tType;$('tVol').value=S.tVol;$('tFreq').value=S.tFreq;$('tEar').value=S.tEar;
-  FREQS.forEach((f,i)=>{$('eq'+i).value=S.eq[i];$('oeq'+i).textContent=(S.eq[i]>0?'+':'')+S.eq[i]+' dB'});
-  $('oamb').textContent=Math.round(S.amb*100)+'%';$('onr').textContent=S.nr+'%';$('olowcut').textContent=S.lowcut+' Hz';
+  FREQS.forEach((f,i)=>{$('eq'+i).value=E.eq[i];$('oeq'+i).textContent=(E.eq[i]>0?'+':'')+E.eq[i]+' dB'});
+  $('oamb').textContent=E.amb>0?Math.round(E.amb*100)+'%':'Spento';$('onr').textContent=S.nr+'%';$('olowcut').textContent=S.lowcut+' Hz';
   $('otVol').textContent=S.tVol+'%';$('otFreq').textContent=fHz(S.tFreq);
   $('otEar').textContent=S.tEar<0?(S.tEar===-1?'Sinistro':'Più sin.'):S.tEar>0?(S.tEar===1?'Destro':'Più des.'):'Entrambi';
 }
@@ -167,10 +181,11 @@ function buildTinnitus(){
   s.start();N.tSrc=s;N.tKind=k;
 }
 function setParams(){
-  if(N.amb)t(N.amb.gain,S.mic?S.amb:0);
+  if(N.ambL){t(N.ambL.gain,S.mic?S.L.amb:0);t(N.ambR.gain,S.mic?S.R.amb:0)}
   if(N.hp)t(N.hp.frequency,S.lowcut);
   if(N.exp)t(N.exp.parameters.get('amount'),S.nr/100);
-  if(N.eq)N.eq.forEach((f,i)=>t(f.gain,S.eq[i]));
+  if(N.eqL){N.eqL.forEach((f,i)=>t(f.gain,S.L.eq[i]));N.eqR.forEach((f,i)=>t(f.gain,S.R.eq[i]))}
+  if(N.notch){t(N.notch.frequency,S.tFreq);t(N.notch.gain,S.notch?-24:0)}
   const isTone=S.tType==='tone';
   t(N.tGain.gain,S.tType==='off'?0:(S.tVol/100)*(isTone?0.25:0.5));
   t(N.pan.pan,S.tEar);
@@ -199,8 +214,15 @@ async function start(){
       N.exp=new AudioWorkletNode(ctx,'exp',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});
       node.connect(N.exp);node=N.exp;
     }catch(e){micMsg=' Riduzione rumore non disponibile su questo browser.'}
-    N.eq=FREQS.map((f,i)=>{const b=ctx.createBiquadFilter();b.type='peaking';b.frequency.value=f;b.Q.value=1.4;b.gain.value=S.eq[i];node.connect(b);node=b;return b});
-    N.amb=ctx.createGain();N.amb.gain.value=0;node.connect(N.amb);N.amb.connect(N.master);
+    /* fascia attorno alla frequenza dell'acufene, tolta dall'ambiente se richiesto */
+    N.notch=ctx.createBiquadFilter();N.notch.type='peaking';N.notch.Q.value=3;N.notch.frequency.value=S.tFreq;N.notch.gain.value=0;node.connect(N.notch);
+    const mono=ctx.createGain();mono.channelCount=1;mono.channelCountMode='explicit';N.notch.connect(mono);
+    /* due catene separate: sinistra -> canale 0, destra -> canale 1 */
+    const merge=ctx.createChannelMerger(2);merge.connect(N.master);
+    const chain=(side,idx)=>{let n=mono;
+      const fs=FREQS.map((f,i)=>{const b=ctx.createBiquadFilter();b.type='peaking';b.frequency.value=f;b.Q.value=1.4;b.gain.value=S[side].eq[i];n.connect(b);n=b;return b});
+      const g=ctx.createGain();g.gain.value=0;n.connect(g);g.connect(merge,0,idx);return [fs,g]};
+    const cl=chain('L',0),cr=chain('R',1);N.eqL=cl[0];N.ambL=cl[1];N.eqR=cr[0];N.ambR=cr[1];
   }catch(e){micMsg=' Microfono non concesso: funziona solo il suono per l\'acufene.'}
   await ctx.resume();
   running=true;setParams();
@@ -209,7 +231,7 @@ async function start(){
   $('status').textContent='In funzione. Ritardo misurato: circa '+ms+' ms (il Bluetooth ne aggiunge altro).'+micMsg;
 }
 function stop(){
-  running=false;
+  running=false;riStop('');
   if(stream){stream.getTracks().forEach(x=>x.stop());stream=null}
   if(ctx){ctx.close();ctx=null}
   N={};
@@ -220,9 +242,9 @@ function stop(){
 const TOUR=[
  ['Benvenuto','Questa è una prova per capire quali regolazioni ti aiutano. Non sostituisce l\'apparecchio acustico e non è un dispositivo medico.'],
  ['1. Cuffie e volume','Metti le cuffie, porta il volume del telefono a metà, spunta la casella e tocca <b>Avvia</b>. Consenti l\'uso del microfono.'],
- ['2. Ambiente','Il microfono del telefono riporta in cuffia i suoni intorno a te. Regola volume, riduzione del rumore (0% = spenta) e taglio dei bassi.'],
+ ['2. Ambiente','Il microfono del telefono riporta in cuffia i suoni intorno a te. Scegli l\'orecchio: sinistro e destro hanno volume ed equalizzatore separati. Riduzione del rumore (0% = spenta) e taglio dei bassi valgono per entrambi.'],
  ['3. Equalizzatore','Dieci frequenze da 250 Hz a 8 kHz, ognuna da −12 a +12 dB. Alza poco alla volta, un cursore per volta.'],
- ['4. Acufene','Scegli un suono, tienilo basso e decidi in quale orecchio mandarlo. Con «Tono puro» puoi cercare la frequenza più vicina al tuo acufene.'],
+ ['4. Acufene','Scegli un suono, tienilo basso e decidi in quale orecchio mandarlo. Con «Tono puro» puoi cercare la frequenza più vicina al tuo acufene. «Prova 60 secondi» fa sentire il rumore e poi il silenzio, per vedere se l\'acufene cala per un po\'.'],
  ['Attenzione','Con cuffie Bluetooth sentirai un po\' di eco: è il ritardo del Bluetooth, con cuffie a filo sparisce. Se un suono dà fastidio, tocca subito <b>Ferma</b>.']
 ];
 let ti=0;
@@ -232,15 +254,27 @@ function tourClose(){$('tour').style.display='none';try{localStorage.setItem(KEY
 
 /* ---------- avvio pagina ---------- */
 buildEq();show();
-bind('amb','amb',1);bind('nr','nr',1);bind('lowcut','lowcut',1);bind('tType','tType',0);bind('tVol','tVol',1);bind('tFreq','tFreq',1);bind('tEar','tEar',1);
+$('amb').addEventListener('input',e=>{S[S.ear].amb=+e.target.value;apply()});
+$('earL').addEventListener('click',()=>{S.ear='L';apply()});$('earR').addEventListener('click',()=>{S.ear='R';apply()});
+$('notch').addEventListener('change',e=>{S.notch=e.target.checked;apply()});
+bind('nr','nr',1);bind('lowcut','lowcut',1);bind('tType','tType',0);bind('tVol','tVol',1);bind('tFreq','tFreq',1);bind('tEar','tEar',1);
 $('mic').addEventListener('change',e=>{S.mic=e.target.checked;apply()});
 $('bStart').addEventListener('click',()=>running?stop():start());
-$('bFlat').addEventListener('click',()=>{S.eq=FREQS.map(()=>0);apply()});
+$('bFlat').addEventListener('click',()=>{S[S.ear].eq=FREQS.map(()=>0);apply()});
 $('bReset').addEventListener('click',()=>{S=JSON.parse(JSON.stringify(DEF));apply()});
-$('bCopy').addEventListener('click',()=>{const o={};FREQS.forEach((f,i)=>o[f+'Hz']=S.eq[i]);
-  const txt=JSON.stringify({equalizzatore_dB:o,volume_ambiente:S.amb,riduzione_rumore_pct:S.nr,taglio_bassi_Hz:S.lowcut,acufene:{tipo:S.tType,volume_pct:S.tVol,frequenza_Hz:S.tFreq,orecchio:S.tEar}},null,1);
+$('bCopy').addEventListener('click',()=>{const eqo=k=>{const o={};FREQS.forEach((f,i)=>o[f+'Hz']=S[k].eq[i]);return o};
+  const txt=JSON.stringify({sinistro:{volume_ambiente:S.L.amb,equalizzatore_dB:eqo('L')},destro:{volume_ambiente:S.R.amb,equalizzatore_dB:eqo('R')},riduzione_rumore_pct:S.nr,taglio_bassi_Hz:S.lowcut,acufene:{tipo:S.tType,volume_pct:S.tVol,frequenza_Hz:S.tFreq,orecchio:S.tEar,fascia_tolta_dall_ambiente:S.notch}},null,1);
   const d=$('dump');d.value=txt;d.style.display='block';
   if(navigator.clipboard)navigator.clipboard.writeText(txt).then(()=>{$('bCopy').textContent='Copiato'},()=>{d.select()});else d.select()});
+let riT=null;const RI_TXT='Prova 60 secondi, poi silenzio';
+function riStop(msg){if(riT){clearInterval(riT);riT=null;S.tType='off';show();save()}$('bRI').textContent=RI_TXT;if(msg!==undefined)$('riMsg').textContent=msg}
+$('bRI').addEventListener('click',()=>{
+  if(riT){riStop('Prova interrotta.');if(running)setParams();return}
+  if(!running){$('riMsg').textContent='Prima tocca Avvia.';return}
+  let s=60;S.tType='band';apply();$('riMsg').textContent='Ascolta il rumore attorno a '+fHz(S.tFreq)+'.';
+  $('bRI').textContent='Interrompi ('+s+' s)';
+  riT=setInterval(()=>{s--;$('bRI').textContent='Interrompi ('+s+' s)';
+    if(s<=0){riStop("Silenzio. L'acufene adesso è più basso? Conta per quanti secondi resta così e annotalo.");if(running)setParams()}},1000)});
 $('bGuide').addEventListener('click',tourOpen);
 $('tSkip').addEventListener('click',tourClose);
 $('tNext').addEventListener('click',()=>{if(ti<TOUR.length-1){ti++;tourShow()}else tourClose()});
