@@ -1,0 +1,57 @@
+# Prova Udito
+
+Pagina web di prova (una sola pagina, `index.html`) per sperimentare dal telefono le regolazioni di un apparecchio acustico: equalizzatore a 10 frequenze, riduzione del rumore regolabile, ascolto omnidirezionale e suono per l'acufene.
+
+**È una prova usa e getta, non un dispositivo medico.** Serve a capire quali regolazioni aiutano, prima di costruire l'apparecchio vero (progetto Tympan).
+
+**Indirizzo:** https://amicoen-ops.github.io/telemetro-dem/prova-udito/
+
+Sta in una cartella della repo `telemetro-dem` solo perché quella repo è già pubblicata come sito (serve HTTPS per il microfono). Non c'entra con il Telemetro e non finisce nell'APK.
+
+## Come si usa
+
+1. Apri la pagina con Chrome sul telefono (serve HTTPS: da GitHub Pages funziona).
+2. Metti le cuffie, volume del telefono a metà.
+3. Spunta la casella di conferma e tocca **Avvia**; consenti il microfono.
+4. Regola i cursori. **Ferma** spegne tutto.
+
+Al primo avvio parte una guida in 6 passi; si riapre con il pulsante **Guida**.
+
+## Cosa fa
+
+| Sezione | Funzione | Limiti |
+|---|---|---|
+| Ambiente | Microfono del telefono in cuffia, volume 0–200% | Un solo microfono: sempre omnidirezionale |
+| Riduzione rumore | Espansore verso il basso, 0–100% (fino a −24 dB sul rumore di fondo) | Semplice, a banda unica |
+| Taglio bassi | Filtro passa-alto 40–400 Hz | |
+| Equalizzatore | 10 bande: 250, 500, 750 Hz, 1, 1.5, 2, 3, 4, 6, 8 kHz, ±12 dB | |
+| Acufene | Rumore bianco, rosa, marrone, a banda stretta, tono puro; volume, frequenza 250 Hz–12 kHz, orecchio sin/des | |
+| Impostazioni | Salvataggio automatico sul telefono, copia delle regolazioni in testo | |
+
+## Sicurezza
+
+- Limitatore fisso in uscita (soglia −14 dB, rapporto 20:1), non regolabile dall'interfaccia.
+- Guadagni massimi: ambiente 2×, equalizzatore +12 dB, tono 0.25, rumore 0.5.
+- Non parte senza la conferma «ho le cuffie»: dall'altoparlante andrebbe in fischio (Larsen).
+- Il volume reale in dB SPL non è misurato: dipende da telefono e cuffie. Tenere il volume del telefono a metà.
+
+## Limiti noti
+
+- **Ritardo**: con cuffie Bluetooth il suono dell'ambiente arriva in ritardo (eco). Con cuffie a filo è molto minore.
+- Il browser deve restare aperto in primo piano per il microfono.
+- La riduzione rumore richiede AudioWorklet (Chrome recente).
+
+## Come è fatto
+
+Web Audio API, nessuna libreria esterna, nessun dato inviato in rete.
+
+```
+microfono → passa-alto → espansore (AudioWorklet) → 10 filtri peaking → volume ambiente ┐
+rumore/tono → (passa-banda) → volume → bilanciamento sin/des ─────────────────────────────┤→ master → limitatore → cuffie
+```
+
+Le regolazioni stanno in `localStorage` (chiave `provaUdito.v1`).
+
+## Storia delle modifiche
+
+- 2026-12-25 — prima versione, pubblicata in `telemetro-dem/prova-udito/`.

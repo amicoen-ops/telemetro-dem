@@ -1,5 +1,9 @@
 # Modifiche
 
+## 2026-12-25 — Cartella ospite `prova-udito/`
+- Aggiunta la cartella `prova-udito/`: una pagina di prova separata (equalizzatore, riduzione rumore, suono per acufene), ospitata qui solo per avere un indirizzo HTTPS. Documentazione in `prova-udito/README.md`.
+- Il Telemetro non cambia. La compilazione dell'APK ora ignora le modifiche dentro `prova-udito/` (`paths-ignore` in `build-apk.yml`).
+
 ## 2026-12-07 — App Android (APK)
 - Nuova app Android con Capacitor 8: impacchetta la stessa `index.html` di GitHub Pages.
 - Permessi: fotocamera, posizione precisa; schermo bloccato in verticale.

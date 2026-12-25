@@ -3,7 +3,7 @@ name: Compila APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'prova-udito/**']
   workflow_dispatch:
 
 permissions:
